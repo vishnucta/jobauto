@@ -29,7 +29,7 @@ export const PROVIDER_DEFAULTS: Record<AiProvider, { baseUrl: string; model: str
   [AiProvider.GROQ]: { baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.DEEPSEEK]: { baseUrl: "https://api.deepseek.com", model: "deepseek-flash", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.GEMINI]: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.8-flash", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
-  [AiProvider.NVIDIA]: { baseUrl: "https://integrate.api.nvidia.com/v1", model: "mistralai/mistral-large-4-1t-a52b", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
+  [AiProvider.NVIDIA]: { baseUrl: "https://integrate.api.nvidia.com/v1", model: "nvidia/nemotron-3.5-super-vl-120b-a12b", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.LMSTUDIO]: { baseUrl: "http://host.docker.internal:1234", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.local },
 };
 

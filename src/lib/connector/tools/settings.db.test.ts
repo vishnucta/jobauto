@@ -241,7 +241,7 @@ describe("get_settings and update_settings", () => {
       ai: { ai_provider: "GEMINI", ai_address: "https://generativelanguage.googleapis.com/v1beta/openai", ai_model: "gemini-3.8-flash", api_key: "none", ready: false },
     });
     expect((await tool("update_settings", { ai_provider: "NVIDIA" })).json).toMatchObject({
-      ai: { ai_provider: "NVIDIA", ai_address: "https://integrate.api.nvidia.com/v1", ai_model: "mistralai/mistral-large-4-1t-a52b", api_key: "none", ready: false },
+      ai: { ai_provider: "NVIDIA", ai_address: "https://integrate.api.nvidia.com/v1", ai_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", api_key: "none", ready: false },
     });
 
     // At the card's address: another server is the user's to set.
