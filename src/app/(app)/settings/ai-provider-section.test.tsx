@@ -40,6 +40,7 @@ describe("AiProviderSection", () => {
       "Mistral",
       "DeepSeek",
       "Gemini",
+      "NVIDIA",
     ]);
     expect(screen.getByRole("radio", { name: "Local model" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Local model" })).toHaveAccessibleDescription(/^On your hardware\. Runs on your own hardware/);
@@ -50,6 +51,7 @@ describe("AiProviderSection", () => {
     expect(screen.getByRole("radio", { name: "Groq" })).toHaveAccessibleDescription(/^Hosted\./);
     expect(screen.getByRole("radio", { name: "DeepSeek" })).toHaveAccessibleDescription(/^Hosted, in China\./);
     expect(screen.getByRole("radio", { name: "Gemini" })).toHaveAccessibleDescription(/^Hosted\./);
+    expect(screen.getByRole("radio", { name: "NVIDIA" })).toHaveAccessibleDescription(/^Hosted\./);
     expect(screen.getByLabelText("Server address")).toHaveValue("http://ollama:11434");
     expect(await screen.findByRole("option", { name: "llama3.1:8b" })).toBeInTheDocument();
     expect(screen.getByLabelText("Model")).toHaveValue("qwen2.5:3b");

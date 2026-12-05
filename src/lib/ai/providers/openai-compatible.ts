@@ -82,7 +82,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
   private readonly server: Server | undefined;
 
   constructor(
-    readonly kind: "OPENAI" | "LOCAL" | "MISTRAL" | "LMSTUDIO" | "GROQ" | "DEEPSEEK" | "GEMINI",
+    readonly kind: "OPENAI" | "LOCAL" | "MISTRAL" | "LMSTUDIO" | "GROQ" | "DEEPSEEK" | "GEMINI" | "NVIDIA",
     baseURL: string,
     apiKey: string | null,
     model: string | null,

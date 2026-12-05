@@ -123,6 +123,21 @@ export const PROVIDER_OPTIONS: readonly {
       hint: "From aistudio.google.com/api-keys. Set up billing there first: without it, Google may use what Dossier sends to improve its products, and people may read it.",
     },
   },
+  {
+    value: AiProvider.NVIDIA,
+    name: "NVIDIA",
+    vendor: "NVIDIA",
+    description: "Open models NVIDIA hosts (Mistral, Kimi, Nemotron and more) through your own NVIDIA API key.",
+    tag: "Hosted · free for testing",
+    local: false,
+    defaultUrl: "https://integrate.api.nvidia.com/v1",
+    urlPlaceholder: "https://integrate.api.nvidia.com/v1",
+    defaultModel: "mistralai/mistral-large-4-1t-a52b",
+    apiKey: {
+      label: "API key",
+      hint: "From build.nvidia.com → API Keys (it starts with nvapi-). Free with a rate limit; NVIDIA says these keys are for testing, and each lasts a year.",
+    },
+  },
 ];
 
 export function providerOption(provider: AiProvider) {

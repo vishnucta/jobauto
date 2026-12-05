@@ -473,6 +473,8 @@ enum AiProvider {
   DEEPSEEK
   /// Google's Gemini through AI Studio's OpenAI-compatible API, pay per use (bewerbung fork).
   GEMINI
+  /// NVIDIA's hosted models (build.nvidia.com) through its OpenAI-compatible API, free for testing (bewerbung fork).
+  NVIDIA
 }
 
 enum Creativity {

@@ -61,7 +61,7 @@ async function aiInputs(settings: SettingsData): Promise<StatusInputs["ai"]> {
   const [configured, view] = await Promise.all([isAiConfigured(), loadAiSettingsView()]);
   const option = providerOption(view.provider);
   const local = aiRunsLocally(view.provider, view.baseUrl);
-  // A hosted provider can't write without its key (the fork's Groq, DeepSeek and Gemini too); a local server, or LM Studio, may not want one.
+  // A hosted provider can't write without its key (the fork's Groq, DeepSeek, Gemini and NVIDIA too); a local server, or LM Studio, may not want one.
   const needsKey = !local;
   return {
     configured,

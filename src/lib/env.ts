@@ -10,7 +10,7 @@ const SECRET_MIN_LENGTH = 32;
 const GENERATE_SECRET = "for example the output of `openssl rand -base64 32`";
 const HASH_PASSWORD = "Make one with `docker run --rm -it ghcr.io/aientech/dossier hash-password`";
 
-const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio", "groq", "deepseek", "gemini"] as const;
+const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio", "groq", "deepseek", "gemini", "nvidia"] as const;
 const JOB_SOURCE_NAMES = ["jsearch", "serpapi", "adzuna", "arbeitsagentur", "freehire", "off"] as const;
 const SCORER_NAMES = ["ai", "jev", "openai-decisions", "openrouter"] as const;
 

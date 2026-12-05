@@ -29,6 +29,7 @@ export const PROVIDER_DEFAULTS: Record<AiProvider, { baseUrl: string; model: str
   [AiProvider.GROQ]: { baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.DEEPSEEK]: { baseUrl: "https://api.deepseek.com", model: "deepseek-flash", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.GEMINI]: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.8-flash", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
+  [AiProvider.NVIDIA]: { baseUrl: "https://integrate.api.nvidia.com/v1", model: "mistralai/mistral-large-4-1t-a52b", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.LMSTUDIO]: { baseUrl: "http://host.docker.internal:1234", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.local },
 };
 
@@ -40,6 +41,7 @@ const FROM_ENV: Record<NonNullable<Env["DOSSIER_AI_PROVIDER"]>, AiProvider> = {
   groq: AiProvider.GROQ,
   deepseek: AiProvider.DEEPSEEK,
   gemini: AiProvider.GEMINI,
+  nvidia: AiProvider.NVIDIA,
   lmstudio: AiProvider.LMSTUDIO,
 };
 
@@ -175,6 +177,7 @@ export async function isAiUsable(): Promise<boolean> {
   const needsKey =
     config.provider === AiProvider.ANTHROPIC || config.provider === AiProvider.MISTRAL || config.provider === AiProvider.GROQ ||
     config.provider === AiProvider.DEEPSEEK ||
-    config.provider === AiProvider.GEMINI;
+    config.provider === AiProvider.GEMINI ||
+    config.provider === AiProvider.NVIDIA;
   return !needsKey || Boolean(config.apiKey);
 }
