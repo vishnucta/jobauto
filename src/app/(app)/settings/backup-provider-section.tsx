@@ -23,7 +23,7 @@ const toModels = (result: Awaited<ReturnType<typeof listBackupAiModels>>) =>
 type Test = { status: "untested" } | { status: "testing" } | { status: "connected"; model: string; seconds: number } | { status: "failed"; message: string };
 
 /** "14:32": when the backup stops answering everything. */
-const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /**
  * Settings → AI provider → Backup provider (jobauto fork, ai/fallback.ts).
@@ -114,16 +114,16 @@ export function BackupProviderSection({ initial, fallback, primary }: { initial:
       <div className="flex flex-col gap-1">
         <h3 className="text-[15px] font-medium">Backup provider</h3>
         <p className="text-label text-pretty text-muted">
-          Answers when the provider above fails for a reason another one can fix: a rate limit, an outage, a timeout, or a request too long for it. After 3
-          failures in a row, the backup answers everything for the next 3 minutes, then the provider above goes first again. A wrong key or model is never
-          handed on.
+          Answers when the provider above fails for a reason another one can fix. A rate limit, an outage or a broken answer is first retried 3 times,
+          10 seconds apart; if it still fails, the backup answers, and keeps answering everything for 90 seconds, then the provider above goes first
+          again. Out of credit, a timeout or a request too long for it go to the backup at once. A wrong key or model is never handed on.
         </p>
       </div>
 
       {provider && fallback.until && (
         <p role="status" className="rounded-control border border-warning-line bg-warning-surface px-4 py-3 text-control text-pretty text-warning">
           The backup is answering everything until {clock(fallback.until)}
-          {fallback.reason ? `, after ${fallback.failures} failures in a row: ${fallback.reason}` : "."}
+          {fallback.reason ? `, because the provider above failed: ${fallback.reason}` : "."}
         </p>
       )}
 

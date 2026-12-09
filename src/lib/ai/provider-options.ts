@@ -140,6 +140,32 @@ export const PROVIDER_OPTIONS: readonly {
   },
 ];
 
+/**
+ * How the busy pill names a provider (jobauto fork): "Groq is thinking…".
+ * Always the provider at work right now, primary or backup, as Settings has
+ * them; Anthropic's models go by Claude.
+ */
+export function thinkingName(provider: ThinkingKind): string {
+  switch (provider) {
+    case "MOCK":
+      return "The test model";
+    case AiProvider.ANTHROPIC:
+      return "Claude";
+    case AiProvider.LOCAL:
+      return "Your local model";
+    case AiProvider.OPENAI:
+      return "Your AI server";
+    default:
+      return providerOption(provider).name;
+  }
+}
+
+/** A provider that can be thinking: one from Settings, or the tests' stand-in. */
+export type ThinkingKind = AiProvider | "MOCK";
+
+/** Who is working on an AI answer right now (ai/activity.ts). */
+export type AiActivity = { provider: ThinkingKind; name: string };
+
 export function providerOption(provider: AiProvider) {
   return PROVIDER_OPTIONS.find((option) => option.value === provider)!;
 }
@@ -195,12 +221,10 @@ export type BackupView = {
 };
 
 /**
- * The fallback's state in this server (ai/fallback.ts): after a few failures
- * in a row, the backup answers every request until `until`.
+ * The fallback's state in this server (ai/fallback.ts): once the provider
+ * failed its retries, the backup answers every request until `until`.
  */
 export type FallbackStatus = {
-  /** Failures of the provider in a row, since its last answer. */
-  failures: number;
   /** While the backup answers everything; null when it doesn't. */
   until: string | null;
   /** The last failure's message, for people. */

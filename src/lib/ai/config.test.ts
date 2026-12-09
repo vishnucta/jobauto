@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { encryptApiKey } from "./api-key";
 import { isAiUsable, resolveAiConfig, resolveBackupConfig, sameServer } from "./config";
+import { ThinkingProvider } from "./activity";
 import { FallbackProvider } from "./fallback";
 import { AiError } from "./errors";
 import { createProvider, getAiProvider } from "./index";
@@ -175,10 +176,10 @@ describe("resolveBackupConfig (jobauto fork)", () => {
 describe("getAiProvider with a backup (jobauto fork)", () => {
   const primary = { provider: "GROQ", baseUrl: null, model: "openai/gpt-oss-120b", apiKeyEnc: encryptApiKey("gsk-primary") };
 
-  it("is the provider alone without a backup", async () => {
+  it("is the provider alone without a backup, still telling the busy pill", async () => {
     saved.settings = { ...primary, backupProvider: null };
     const ai = await getAiProvider();
-    expect(ai).not.toBeInstanceOf(FallbackProvider);
+    expect(ai).toBeInstanceOf(ThinkingProvider);
     expect(ai.kind).toBe("GROQ");
   });
 
@@ -193,7 +194,7 @@ describe("getAiProvider with a backup (jobauto fork)", () => {
   it("leaves out a backup whose key can't be read", async () => {
     saved.settings = { ...primary, backupProvider: "ANTHROPIC", backupApiKeyEnc: encryptApiKey("sk", "b".repeat(32)) };
     const ai = await getAiProvider();
-    expect(ai).not.toBeInstanceOf(FallbackProvider);
+    expect(ai).toBeInstanceOf(ThinkingProvider);
     expect(ai.kind).toBe("GROQ");
   });
 });

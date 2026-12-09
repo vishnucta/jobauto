@@ -149,6 +149,8 @@
   --animate-skeleton-in: skeleton-in 200ms ease-out 150ms both;
   /* Today's note, word by word (#523); each word's delay is set inline. */
   --animate-write: write 420ms ease-out both;
+  /* The busy pill's dots, one after another (jobauto fork); each dot's delay is set inline. */
+  --animate-thinking-dot: thinking-dot 1200ms ease-in-out infinite;
 
   @keyframes toast-in {
     from {
@@ -186,6 +188,19 @@
     from {
       opacity: 0;
       filter: blur(3px);
+    }
+  }
+
+  @keyframes thinking-dot {
+    0%,
+    80%,
+    100% {
+      opacity: 0.3;
+      transform: translateY(0);
+    }
+    40% {
+      opacity: 1;
+      transform: translateY(-3px);
     }
   }
 }

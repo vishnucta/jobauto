@@ -195,7 +195,7 @@ function backupView(saved: Awaited<ReturnType<typeof loadSettings>>, config: AiC
           keyEnding: keyEnding(backupKey),
         }
       : { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null },
-    fallback: backupConfig ? fallbackStatus(fallbackKey(config, backupConfig)) : { failures: 0, until: null, reason: null },
+    fallback: backupConfig ? fallbackStatus(fallbackKey(config, backupConfig)) : { until: null, reason: null },
   };
 }
 

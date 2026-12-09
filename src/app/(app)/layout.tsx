@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 
+import { AiThinking } from "@/components/ai-thinking";
 import { PortalRegistry } from "@/components/portal-registry";
 import { countAgentQueue } from "@/lib/agent/view";
 import { checkAnnouncementsIfDue } from "@/lib/announcements/check";
@@ -113,6 +114,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <PortalRegistry portals={installed.map((portal) => portalInfo(portal.config))}>{children}</PortalRegistry>
         </main>
       </div>
+      {/* "Groq is thinking…" while an AI provider works (jobauto fork). */}
+      <AiThinking />
       {/* A new notice starts over, once the one before was dismissed. */}
       {announcement && <AnnouncementNotice key={announcement.id} announcement={announcement} />}
     </div>

@@ -388,7 +388,7 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
 
       <BackupProviderSection
         initial={initial.backup ?? { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null }}
-        fallback={initial.fallback ?? { failures: 0, until: null, reason: null }}
+        fallback={initial.fallback ?? { until: null, reason: null }}
         primary={{ provider, model }}
       />
     </>
