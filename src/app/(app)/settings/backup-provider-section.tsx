@@ -114,15 +114,16 @@ export function BackupProviderSection({ initial, fallback, primary }: { initial:
       <div className="flex flex-col gap-1">
         <h3 className="text-[15px] font-medium">Backup provider</h3>
         <p className="text-label text-pretty text-muted">
-          Answers when the provider above fails for a reason another one can fix: a rate limit, an outage, a timeout, or a request too long for it. The backup then
-          answers everything for the next 3 minutes, and after that the provider above goes first again. A wrong key or model is never handed on.
+          Answers when the provider above fails for a reason another one can fix: a rate limit, an outage, a timeout, or a request too long for it. After 3
+          failures in a row, the backup answers everything for the next 3 minutes, then the provider above goes first again. A wrong key or model is never
+          handed on.
         </p>
       </div>
 
       {provider && fallback.until && (
         <p role="status" className="rounded-control border border-warning-line bg-warning-surface px-4 py-3 text-control text-pretty text-warning">
           The backup is answering everything until {clock(fallback.until)}
-          {fallback.reason ? `, because the provider above failed: ${fallback.reason}` : "."}
+          {fallback.reason ? `, after ${fallback.failures} failures in a row: ${fallback.reason}` : "."}
         </p>
       )}
 

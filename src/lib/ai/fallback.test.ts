@@ -47,11 +47,7 @@ describe("FallbackProvider", () => {
     const ai = new FallbackProvider(primary, backup, KEY, clock);
     expect(await ai.complete(request)).toBe("from claude");
     expect(backup.complete).toHaveBeenCalledWith(request);
-    expect(fallbackStatus(KEY, now)).toEqual({
-      failures: 1,
-      until: new Date(now + BACKUP_MINUTES * MINUTE).toISOString(),
-      reason: AiError.of("rate-limited").message,
-    });
+    expect(fallbackStatus(KEY, now)).toEqual({ failures: 1, until: null, reason: AiError.of("rate-limited").message });
   });
 
   it.each(["unreachable", "credit", "busy", "timeout", "too-long", "invalid-output", "cut-off", "provider"] as const)("hands on a %s failure", async (kind) => {
@@ -86,12 +82,12 @@ describe("FallbackProvider", () => {
     expect(backup.complete).not.toHaveBeenCalled();
   });
 
-  it("switches after one failure, for 3 minutes", () => {
-    expect(SWITCH_AFTER_FAILURES).toBe(1);
+  it("switches after 3 failures in a row, for 3 minutes", () => {
+    expect(SWITCH_AFTER_FAILURES).toBe(3);
     expect(BACKUP_MINUTES).toBe(3);
   });
 
-  it(`after ${SWITCH_AFTER_FAILURES} failure(s), the backup answers everything for ${BACKUP_MINUTES} minutes, then the provider is tried again`, async () => {
+  it(`after ${SWITCH_AFTER_FAILURES} failures in a row, the backup answers everything for ${BACKUP_MINUTES} minutes, then the provider is tried again`, async () => {
     let groqUp = false;
     const primary = fake("GROQ", async () => (groqUp ? "from groq" : Promise.reject(AiError.of("busy"))));
     const backup = fake("ANTHROPIC", async () => "from claude");
@@ -124,12 +120,26 @@ describe("FallbackProvider", () => {
       KEY,
       clock,
     );
-    expect(await ai.complete(request)).toBe("from claude");
+    for (let i = 0; i < SWITCH_AFTER_FAILURES; i++) expect(await ai.complete(request)).toBe("from claude");
     expect(fallbackStatus(KEY, now).until).not.toBeNull();
     fail = false;
     now += (BACKUP_MINUTES + 1) * MINUTE;
     expect(await ai.complete(request)).toBe("from groq");
     expect(fallbackStatus(KEY, now)).toEqual({ failures: 0, until: null, reason: null });
+  });
+
+  it("an answer from the provider before the third failure resets the count", async () => {
+    let fail = true;
+    const primary = fake("GROQ", async () => (fail ? Promise.reject(AiError.of("busy")) : "from groq"));
+    const ai = new FallbackProvider(primary, fake("ANTHROPIC", async () => "from claude"), KEY, clock);
+    await ai.complete(request);
+    await ai.complete(request);
+    fail = false;
+    expect(await ai.complete(request)).toBe("from groq");
+    fail = true;
+    await ai.complete(request);
+    expect(fallbackStatus(KEY, now)).toMatchObject({ failures: 1, until: null });
+    expect(primary.complete).toHaveBeenCalledTimes(4);
   });
 
   it("asks the provider when the backup fails during the break", async () => {

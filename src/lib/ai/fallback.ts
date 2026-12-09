@@ -10,14 +10,14 @@ import type { FallbackStatus } from "./provider-options";
 // A backup AI provider (jobauto fork). When the provider in Settings fails
 // for a reason another provider can fix (a rate limit, an outage, a timeout,
 // a request too long for it), the same request goes to the backup, so the
-// task still finishes. The backup then answers everything for a few minutes,
-// so each request doesn't wait for the failure first (a rate limit lasts a
-// while); then the provider goes first again. A wrong key or model, a cancel,
+// task still finishes. After a few failures in a row the backup answers
+// everything for a few minutes, so each request doesn't wait for the failure
+// first; then the provider goes first again. A wrong key or model, a cancel,
 // or text that isn't a posting is never handed on: those are for people to
 // fix, and a paid backup shouldn't quietly cover for them.
 
 /** Failures of the provider in a row before the backup answers everything. */
-export const SWITCH_AFTER_FAILURES = 1;
+export const SWITCH_AFTER_FAILURES = 3;
 /** How long the backup then answers everything. */
 export const BACKUP_MINUTES = 3;
 
