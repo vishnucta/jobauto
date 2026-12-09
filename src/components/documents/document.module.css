@@ -751,6 +751,7 @@
   color: var(--doc-ink);
 }
 
+.bullets + .employer,
 .employer + .employer {
   margin-top: calc(var(--u) * var(--item-gap));
 }

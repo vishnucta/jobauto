@@ -4,12 +4,10 @@
 // English ones, like the app around the document.
 
 export type ContourLabels = {
-  /** The section that lists the employers: "Professional Experience". */
+  /** The experience section, which lists the employers and then each in full: "Professional Experience". */
   overview: string;
   /** One line of that list, before the employer's name: "Experience with". */
   experienceWith: string;
-  /** The section with each employer in full: "Career Contour". */
-  career: string;
   /** Before an employer's roles: "Growth Path". */
   growthPath: string;
   /** Above a role's points: "Accountabilities". */
@@ -25,7 +23,6 @@ const WORDS: Record<string, ContourLabels> = {
   en: {
     overview: "Professional Experience",
     experienceWith: "Experience with",
-    career: "Career Contour",
     growthPath: "Growth Path",
     accountabilities: "Accountabilities",
     dateOfBirth: "Date of Birth",
@@ -37,7 +34,6 @@ const WORDS: Record<string, ContourLabels> = {
   de: {
     overview: "Berufserfahrung",
     experienceWith: "Tätigkeit bei",
-    career: "Beruflicher Werdegang",
     growthPath: "Positionen",
     accountabilities: "Aufgaben und Verantwortung",
     dateOfBirth: "Geburtsdatum",

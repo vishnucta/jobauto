@@ -125,7 +125,7 @@ type Inputs = {
   settings: SettingsData;
   /** Whether the printed layout has a sidebar: a tailored resume's folds into one column unless it follows the theme's (APP-4). */
   split: boolean;
-  /** Whether it prints as a career contour (jobauto fork): the employers at a glance, then the career under a heading of its own. */
+  /** Whether it prints as a career contour (jobauto fork): its experience is under the contour's own heading. */
   contour: boolean;
   /** The sections' order, which are off and what they're called (#297, #339): the application's own, or the base resume's. */
   sections: SectionLayout;
@@ -269,7 +269,7 @@ function printedHeadings(content: ResumeContent, labels: DocumentLabels, { split
   const words = contourLabels(labels.locale);
   const usual: Record<string, string> = {
     summary: labels.profile,
-    experience: contour ? words.career : labels.experience,
+    experience: contour ? words.overview : labels.experience,
     volunteering: labels.volunteering,
     projects: labels.projects,
     education: labels.education,
@@ -284,9 +284,7 @@ function printedHeadings(content: ResumeContent, labels: DocumentLabels, { split
   const heading = (key: string) => sectionHeading(sections, key, usual[key] ?? "");
   // A sidebar keeps Skills, Languages and the inline sections, after the contact details, wherever they are in the order.
   const side = (key: string) => split && inSidebar(key, profile.customSections);
-  // A career contour lists the employers under a heading of its own before the career.
-  const main = (key: string) => (contour && key === "experience" ? [words.overview, heading(key)] : [heading(key)]);
-  const headings = [...shown.filter((key) => !side(key)).flatMap(main), split && content.contacts.length > 0 && labels.contact, ...shown.filter(side).map(heading)];
+  const headings = [...shown.filter((key) => !side(key)).map(heading), split && content.contacts.length > 0 && labels.contact, ...shown.filter(side).map(heading)];
   return headings.filter((heading): heading is string => typeof heading === "string" && heading !== "");
 }
 

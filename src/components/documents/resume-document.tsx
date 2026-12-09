@@ -124,9 +124,9 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
     experience:
       content.experience.length > 0 &&
       (contour ? (
-        // The employers at a glance, then each one in full on its own band.
+        // The employers at a glance, then each one in full on its own band, all under one heading.
         <Fragment key="experience">
-          <DocumentSection title={words.overview}>
+          <DocumentSection title={sectionHeading(sections, "experience", words.overview)}>
             <ul className={styles.bullets}>
               {byEmployer(content.experience).map((employer, index) => (
                 <li key={index}>
@@ -136,8 +136,6 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
                 </li>
               ))}
             </ul>
-          </DocumentSection>
-          <DocumentSection title={sectionHeading(sections, "experience", words.career)}>
             {byEmployer(content.experience).map((employer, index) => (
               <div key={index} className={styles.employer}>
                 <p className={styles.employerBand}>
