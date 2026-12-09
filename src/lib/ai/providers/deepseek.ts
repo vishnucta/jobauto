@@ -8,10 +8,12 @@ import { OpenAICompatibleProvider } from "./openai-compatible";
 /**
  * Room for a model to think before it writes. DeepSeek's thinking counts
  * towards `max_tokens`: without room on top, a long think on a resume leaves
- * none for the answer, which then comes back cut off. With it the limit is
- * 8,192, which DeepSeek's smaller models take too.
+ * none for the answer, which then comes back cut off. A resume asks for
+ * 4,096, so its limit is 32,768: V4 Flash and V4 Pro both used up 8,192 on
+ * one and were cut off (jobauto fork). DeepSeek's V4 models take far more
+ * output than that, and only what's written is billed, not the limit.
  */
-const THINKING_TOKENS = 4_096;
+export const DEEPSEEK_THINKING_TOKENS = 28_672;
 
 /**
  * DeepSeek, through its OpenAI-compatible API, with room to think on top of
@@ -24,10 +26,10 @@ export class DeepSeekProvider extends OpenAICompatibleProvider {
   }
 
   protected override chat(call: ChatCall): Promise<ChatAnswer> {
-    return super.chat({ ...call, maxTokens: call.maxTokens + THINKING_TOKENS });
+    return super.chat({ ...call, maxTokens: call.maxTokens + DEEPSEEK_THINKING_TOKENS });
   }
 
-  /** The room for thinking is made in chat(), within what DeepSeek's smaller models take. */
+  /** The room for thinking is made in chat(), on every request. */
   protected override thinkingRoom(): number {
     return 0;
   }

@@ -5,7 +5,7 @@ import type { UsageEntry } from "@/lib/usage";
 
 import { AiError } from "./errors";
 import { AnthropicProvider, ANTHROPIC_FALLBACK_MODELS } from "./providers/anthropic";
-import { DeepSeekProvider } from "./providers/deepseek";
+import { DEEPSEEK_THINKING_TOKENS, DeepSeekProvider } from "./providers/deepseek";
 import { LMSTUDIO_UNREACHABLE, LmStudioProvider } from "./providers/lmstudio";
 import { LocalProvider } from "./providers/local";
 import { MISTRAL_FALLBACK_MODELS, MistralProvider } from "./providers/mistral";
@@ -217,7 +217,9 @@ describe("OpenAICompatibleProvider", () => {
     const requests = stubFetch(() => json({ choices: [{ message: { content: "Hello!" }, finish_reason: "stop" }] }));
     const provider = new DeepSeekProvider("https://api.deepseek.com", "sk", "deepseek-v4-pro", 60_000);
     expect(await provider.complete(ask)).toBe("Hello!");
-    expect(requests[0].body).toMatchObject({ model: "deepseek-v4-pro", max_tokens: 4096 + 4096 });
+    expect(requests[0].body).toMatchObject({ model: "deepseek-v4-pro", max_tokens: 4096 + DEEPSEEK_THINKING_TOKENS });
+    // A resume (4,096) gets 32,768: 8,192 cut V4 Flash and Pro off mid-resume (jobauto fork).
+    expect(4096 + DEEPSEEK_THINKING_TOKENS).toBe(32_768);
     // Its own provider lets the model think; OpenAI-compatible at the same address turns that off (servers.ts).
     expect(requests[0].body).not.toHaveProperty("thinking");
   });
