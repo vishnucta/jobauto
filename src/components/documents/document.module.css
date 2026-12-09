@@ -668,3 +668,177 @@
     padding: 0;
   }
 }
+
+/* ─── Career contour (jobauto fork) ────────────────────────────────────── */
+
+/*
+ * A resume structure of its own ("My Design"): a frame round each page, the
+ * name centred over labelled contact details, section titles centred on grey
+ * bands, the employers listed first and then each on its own band with its
+ * growth path, "Accountabilities", sub-headings and arrow bullets. The
+ * bullet and sub-heading marks are drawn, not typed, so the PDF's text layer
+ * holds only the resume's own words and no font has to have the glyphs.
+ */
+.contour {
+  --band: #d9d9d9;
+  --frame-inset: 16;
+  position: relative;
+}
+
+.frame {
+  position: absolute;
+  inset: calc(var(--u) * var(--frame-inset));
+  border: calc(var(--u) * 2.4) double var(--doc-ink);
+  pointer-events: none;
+}
+
+/* On the sheets of a paged preview the frame is drawn on each sheet instead; a phone's reading view has none. */
+.paged > .contour .frame,
+.reading .frame {
+  display: none;
+}
+
+.paged:has(> .contour > .frame) .sheet::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--u) * 16);
+  border: calc(var(--u) * 2.4) double #1d1c1a;
+}
+
+.contourHeader {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 2);
+  margin-bottom: calc(var(--u) * var(--gap));
+  padding-bottom: calc(var(--u) * 4);
+  border-bottom: calc(var(--u) * 2.4) double var(--accent);
+  text-align: center;
+}
+
+.contourHeader .name {
+  font-size: calc(var(--u) * 15);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+.contourHeader .photoAbove {
+  align-self: center;
+}
+
+.contourContacts {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: calc(var(--u) * 16);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.contourContacts > div:last-child {
+  text-align: end;
+}
+
+.contour .sectionTitle {
+  padding: calc(var(--u) * 2) calc(var(--u) * 7);
+  border-bottom: 0;
+  background: var(--band);
+  font-size: calc(var(--u) * 10.5);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--doc-ink);
+}
+
+.employer + .employer {
+  margin-top: calc(var(--u) * var(--item-gap));
+}
+
+/* An employer's band: its name and whole time there, like a smaller section title. */
+.employerBand {
+  padding: calc(var(--u) * 2) calc(var(--u) * 7);
+  background: var(--band);
+  font-weight: 700;
+  text-align: center;
+  color: var(--doc-ink);
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+.growthPath {
+  margin-top: calc(var(--u) * 6);
+  font-weight: 700;
+  color: var(--doc-ink);
+  break-after: avoid;
+}
+
+/* "Accounts Payable Analyst – Oct 2022 – Apr 2026", over a thin rule. */
+.contourRole {
+  padding-bottom: calc(var(--u) * 2);
+  border-bottom: calc(var(--u) * 0.75) solid var(--accent);
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+.accountabilities {
+  margin-top: calc(var(--u) * 6);
+  font-weight: 700;
+  text-align: center;
+  color: var(--doc-ink);
+  break-after: avoid;
+}
+
+/* A sub-heading among a role's points ("## …" in the profile), after a drawn four-diamond mark. */
+.pointHeading {
+  position: relative;
+  margin-top: calc(var(--u) * 5);
+  padding-inline-start: 2.9em;
+  font-weight: 700;
+  color: var(--doc-ink);
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+.pointHeading::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 1.3em;
+  top: 0.32em;
+  width: 0.85em;
+  height: 0.85em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%231d1c1a' d='M8 0l3.2 3.2L8 6.4 4.8 3.2zM8 9.6l3.2 3.2L8 16l-3.2-3.2zM0 8l3.2-3.2L6.4 8l-3.2 3.2zM9.6 8l3.2-3.2L16 8l-3.2 3.2z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.contour .bullets {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.contour .bullets li {
+  position: relative;
+  padding-inline-start: 1.7em;
+}
+
+/* The arrow bullet: a filled circle with an arrow in it. */
+.contour .bullets li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.1em;
+  top: 0.3em;
+  width: 0.9em;
+  height: 0.9em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.5' fill='%231d1c1a'/%3E%3Cpath d='M4 8h7M8 4.8L11.2 8 8 11.2' stroke='%23fff' stroke-width='1.7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+[dir="rtl"] .contour .bullets li::before {
+  transform: scaleX(-1);
+}
+
+@media print {
+  /* Fixed, so it's drawn again on every page; the negative offsets reach out of the page's content into its margins. */
+  .contour .frame {
+    position: fixed;
+    inset: calc(var(--u) * (var(--frame-inset) - var(--pad-y))) calc(var(--u) * (var(--frame-inset) - var(--pad-x)));
+  }
+}

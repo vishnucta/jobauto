@@ -6,6 +6,7 @@ import {
   PaperSize,
   PhotoPosition,
   PhotoShape,
+  ResumeStructure,
   SidebarStyle,
   ThemeAlign,
   ThemeFont,
@@ -36,6 +37,8 @@ export type ThemeData = {
   /** The profile photo's shape and place (#224). */
   photoShape: PhotoShape;
   photoPosition: PhotoPosition;
+  /** How roles are laid out (jobauto fork): as every theme has, or as a career contour. */
+  structure: ResumeStructure;
 };
 
 /** What a theme that doesn't say otherwise has: the look of the first six built-ins. */
@@ -45,6 +48,7 @@ export const THEME_STYLE_DEFAULTS = {
   dateStyle: DateStyle.INLINE,
   photoShape: PhotoShape.CIRCLE,
   photoPosition: PhotoPosition.HEADER_END,
+  structure: ResumeStructure.STANDARD,
 } satisfies Partial<ThemeData>;
 type StyleField = keyof typeof THEME_STYLE_DEFAULTS;
 
@@ -65,6 +69,9 @@ export const BUILT_IN_THEMES: ThemeData[] = (
     { id: "atlas", name: "Atlas", headFont: "LIBRE_CASLON", bodyFont: "INTER", accent: "#a14a1f", layout: "SINGLE", align: "CENTER", headingStyle: "CAPS", density: "REGULAR", headerStyle: "BANNER", dateStyle: "TIMELINE", photoPosition: "ABOVE_NAME" },
     // A German Lebenslauf (jobauto fork): dates in their own column, the photo at the top on the right, plain and sober.
     { id: "lebenslauf", name: "Lebenslauf", headFont: "SOURCE_SERIF", bodyFont: "SOURCE_SERIF", accent: "#1f3a5f", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "REGULAR", dateStyle: "TIMELINE", photoShape: "PORTRAIT", photoPosition: "HEADER_END" },
+    // "My Design" (jobauto fork): a framed page, centred headings on grey bands, the employers listed first, then each
+    // employer on a band with its growth path, "Accountabilities", sub-headings and arrow bullets.
+    { id: "my-design", name: "My Design", headFont: "INTER", bodyFont: "INTER", accent: "#1f3a5f", layout: "SINGLE", align: "CENTER", headingStyle: "BAND", density: "REGULAR", photoPosition: "ABOVE_NAME", structure: "CONTOUR" },
   ] satisfies (Omit<ThemeData, "builtIn" | StyleField> & Partial<Pick<ThemeData, StyleField>>)[]
 ).map((theme) => ({ ...THEME_STYLE_DEFAULTS, ...theme, builtIn: true }));
 
@@ -245,6 +252,11 @@ export const SIDEBAR_STYLES: Record<SidebarStyle, { label: string }> = {
   [SidebarStyle.TINTED]: { label: "Tinted" },
 };
 
+export const STRUCTURES: Record<ResumeStructure, { label: string }> = {
+  [ResumeStructure.STANDARD]: { label: "Standard" },
+  [ResumeStructure.CONTOUR]: { label: "Career contour" },
+};
+
 export const DATE_STYLES: Record<DateStyle, { label: string }> = {
   [DateStyle.INLINE]: { label: "Beside the title" },
   [DateStyle.TIMELINE]: { label: "Timeline" },
@@ -297,8 +309,11 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     sideHeadings: layout === ThemeLayout.SIDE_HEADINGS,
     // Sidebar layouts always align the header left.
     centered: !split && theme.align === ThemeAlign.CENTER,
-    banner: theme.headerStyle === HeaderStyle.BANNER,
-    timeline: theme.dateStyle === DateStyle.TIMELINE,
+    // A career contour has a header of its own, without the banner.
+    banner: theme.headerStyle === HeaderStyle.BANNER && !(theme.structure === ResumeStructure.CONTOUR && layout === ThemeLayout.SINGLE),
+    // A career contour is one column: its bands and frame run the page's width.
+    contour: theme.structure === ResumeStructure.CONTOUR && layout === ThemeLayout.SINGLE,
+    timeline: theme.dateStyle === DateStyle.TIMELINE && !(theme.structure === ResumeStructure.CONTOUR && layout === ThemeLayout.SINGLE),
     photo: {
       shape: theme.photoShape,
       // Only a sidebar layout has a sidebar to put it in.

@@ -6,6 +6,7 @@ import { ageOn, formatDateRange, formatMonthYear, paidRoles, resumeCertification
 import { BUILT_IN_SECTIONS, customKey, type BuiltInSection } from "@/lib/resume-sections";
 import { inEditorOrder, skillsText } from "@/lib/skill-groups";
 import { webHref } from "@/lib/web-link";
+import { longDate } from "@/lib/contour-labels";
 
 // What a resume shows, worked out from the profile (the base resume) or from
 // a tailored document's units, so the renderer only has to lay it out.
@@ -17,6 +18,8 @@ export type ResumeContent = {
   photo: string | null;
   /** Email, phone, "City, Country", website, LinkedIn and "Age N", whichever are filled in. */
   contacts: string[];
+  /** The same details by name, for a header that labels them (the career contour). */
+  contactDetails: { email: string; phone: string; place: string; links: string[]; dateOfBirth: string };
   summary: string;
   /** The paid roles. */
   experience: ResumeRole[];
@@ -226,6 +229,14 @@ export function resumeContent(
     headline: basics.headline.trim(),
     photo: profile.photo && (showPhoto ?? profile.photo.onResumes) ? profile.photo.src : null,
     contacts: contactItems(basics, today, labels),
+    contactDetails: {
+      email: basics.email.trim(),
+      phone: basics.phone.trim(),
+      place: [basics.city, basics.country].map((part) => part.trim()).filter(Boolean).join(", "),
+      links: [displayLink(basics.website), displayLink(basics.linkedin)].filter(Boolean),
+      // Shown under the same switch as the age: "Show my age on resumes".
+      dateOfBirth: basics.showAge ? longDate(basics.dob, labels.locale) : "",
+    },
     summary: basics.summary.trim(),
     experience: paidRoles(profile.experience).map((entry) => experience(entry, entry.bullets)),
     volunteering: profile.experience.filter((entry) => entry.volunteering).map((entry) => experience(entry, entry.bullets)),

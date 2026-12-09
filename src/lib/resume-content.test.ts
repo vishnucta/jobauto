@@ -85,6 +85,7 @@ describe("resumeContent", () => {
       headline: "",
       photo: null,
       contacts: [],
+      contactDetails: { email: "", phone: "", place: "", links: [], dateOfBirth: "" },
       summary: "",
       experience: [],
       volunteering: [],

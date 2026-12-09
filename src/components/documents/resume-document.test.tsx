@@ -471,4 +471,31 @@ describe("ResumeDocument's custom sections (#298)", () => {
     const lines = sectionTitles();
     expect(lines.indexOf("Awards")).toBeGreaterThan(lines.indexOf("Profile"));
   });
+  describe("sub-headings among a role's points (jobauto fork)", () => {
+    const grouped = {
+      ...profile,
+      experience: profile.experience.map((entry, index) => (index === 0 ? { ...entry, bullets: "## Planning the work\nPlanned the first release\n## Delivering it\nShipped the second release" } : entry)),
+    };
+
+    it("prints them in My Design, under Accountabilities, with the career by employer", () => {
+      const { container } = render(<ResumeDocument theme={theme("my-design")} profile={grouped} paper="A4" today={today} />);
+      expect(screen.getByText("Planning the work")).toBeInTheDocument();
+      expect(screen.getByText("Delivering it")).toBeInTheDocument();
+      expect(screen.getByText("Planned the first release")).toBeInTheDocument();
+      expect(screen.getAllByText("Accountabilities").length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Growth Path/).length).toBeGreaterThan(0);
+      expect(container.textContent).not.toContain("##");
+    });
+
+    it("leaves them out of every other design, which prints the points as a plain list", () => {
+      for (const entry of themes.filter((item) => item.id !== "my-design")) {
+        const { container, unmount } = render(<ResumeDocument theme={entry} profile={grouped} paper="A4" today={today} />);
+        expect(container.textContent).toContain("Planned the first release");
+        expect(container.textContent).toContain("Shipped the second release");
+        expect(container.textContent).not.toContain("Planning the work");
+        expect(container.textContent).not.toContain("##");
+        unmount();
+      }
+    });
+  });
 });

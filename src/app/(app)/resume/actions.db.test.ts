@@ -63,6 +63,7 @@ describe("saveTheme", () => {
     dateStyle: "TIMELINE",
     photoShape: "PORTRAIT",
     photoPosition: "SIDEBAR",
+    structure: "STANDARD",
   } as const;
 
   it("saves a new theme and makes it the base theme (RES-4)", async () => {

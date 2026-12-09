@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { withOwnHeadings } from "@/lib/point-groups";
 import { DocumentKind, Tone } from "@/generated/prisma/enums";
 import { SIGN_OFF_UNIT, type Extracted, type Match, type Unit, type UnitEdit } from "@/lib/application-data";
 import { emailParts } from "@/lib/application-email";
@@ -127,7 +128,8 @@ export const refineChat: Task<RefineInput, Refinement> = async (provider, input,
     for (const edit of answer.edits) {
       const unit = documents[edit.document].find((entry) => entry.id === edit.unitId);
       // Normalised before the comparison, so an edit that only differs in invisible characters is no edit.
-      const text = plainText(edit.text).trim();
+      // A role's sub-headings ("## …") stay its own: an edit can't add one.
+      const text = unit ? withOwnHeadings(plainText(edit.text).trim(), unit.text) : plainText(edit.text).trim();
       // A certification, publication or custom section stays as the candidate wrote it (#293, #218, #298).
       if (unit && text && text !== unit.text && !isVerbatimUnit(unit.id)) {
         // E6-6: in strict mode, note what the profile and posting don't back.

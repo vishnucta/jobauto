@@ -18,6 +18,7 @@ import {
   PHOTO_POSITIONS,
   PHOTO_SHAPES,
   SIDEBAR_STYLES,
+  STRUCTURES,
   THEME_FONTS,
   accentName,
   hasSidebar,
@@ -131,6 +132,13 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: Them
       />
       <Choices label="Section titles" value={draft.headingStyle} options={options(HEADING_STYLES)} onChange={set("headingStyle")} />
       <Choices label="Dates" value={draft.dateStyle} options={options(DATE_STYLES)} onChange={set("dateStyle")} />
+      <Choices
+        label="Structure"
+        value={draft.structure}
+        options={options(STRUCTURES)}
+        onChange={set("structure")}
+        hint="Career contour: a framed page, your employers listed first, then each one with its growth path, accountabilities and sub-headings. One column only."
+      />
       <Choices label="Spacing" value={draft.density} options={options(DENSITIES)} onChange={set("density")} />
       <div className="flex gap-2 pt-1.5">
         <Button type="submit" className="flex-1" disabled={saving}>

@@ -15,6 +15,7 @@ import {
   PaperSize,
   PhotoPosition,
   PhotoShape,
+  ResumeStructure,
   SidebarStyle,
   ThemeAlign,
   ThemeFont,
@@ -106,6 +107,7 @@ const frozenTheme = z
     dateStyle: z.enum(DateStyle).default(THEME_STYLE_DEFAULTS.dateStyle),
     photoShape: z.enum(PhotoShape).default(THEME_STYLE_DEFAULTS.photoShape),
     photoPosition: z.enum(PhotoPosition).default(THEME_STYLE_DEFAULTS.photoPosition),
+    structure: z.enum(ResumeStructure).default(THEME_STYLE_DEFAULTS.structure),
   })
   .nullable()
   .catch(null) satisfies z.ZodType<ThemeData | null, unknown>;

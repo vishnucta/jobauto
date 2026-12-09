@@ -7,6 +7,7 @@ import {
   HeadingStyle,
   PhotoPosition,
   PhotoShape,
+  ResumeStructure,
   SidebarStyle,
   ThemeAlign,
   ThemeFont,
@@ -22,9 +23,10 @@ const THEME_FILE_FORMAT = "dossier-theme";
 /**
  * Bump when the file's shape changes; imports refuse versions they don't
  * know. Version 2 added the header, sidebar and date styles, 3 the photo's
- * shape and position (#224); older files read with the defaults.
+ * shape and position (#224), 4 the structure (jobauto fork); older files read
+ * with the defaults.
  */
-const THEME_FILE_VERSION = 3;
+const THEME_FILE_VERSION = 4;
 
 const font = z.enum(ThemeFont, { error: (issue) => `That theme uses a font Dossier doesn't have (${String(issue.input)}).` });
 
@@ -50,6 +52,7 @@ export const themeFieldsSchema = z.object({
   dateStyle: z.enum(DateStyle),
   photoShape: z.enum(PhotoShape),
   photoPosition: z.enum(PhotoPosition),
+  structure: z.enum(ResumeStructure),
 });
 export type ThemeFields = z.output<typeof themeFieldsSchema>;
 
@@ -63,16 +66,17 @@ const themeFileSchema = z.object({
     dateStyle: z.enum(DateStyle).default(THEME_STYLE_DEFAULTS.dateStyle),
     photoShape: z.enum(PhotoShape).default(THEME_STYLE_DEFAULTS.photoShape),
     photoPosition: z.enum(PhotoPosition).default(THEME_STYLE_DEFAULTS.photoPosition),
+    structure: z.enum(ResumeStructure).default(THEME_STYLE_DEFAULTS.structure),
   }),
 });
 
 /** What an exported theme file holds. */
 export function themeFile(theme: ThemeData) {
-  const { name, headFont, bodyFont, accent, layout, align, headingStyle, density, headerStyle, sidebarStyle, dateStyle, photoShape, photoPosition } = theme;
+  const { name, headFont, bodyFont, accent, layout, align, headingStyle, density, headerStyle, sidebarStyle, dateStyle, photoShape, photoPosition, structure } = theme;
   return {
     format: THEME_FILE_FORMAT,
     version: THEME_FILE_VERSION,
-    theme: { name, headFont, bodyFont, accent, layout, align, headingStyle, density, headerStyle, sidebarStyle, dateStyle, photoShape, photoPosition },
+    theme: { name, headFont, bodyFont, accent, layout, align, headingStyle, density, headerStyle, sidebarStyle, dateStyle, photoShape, photoPosition, structure },
   };
 }
 

@@ -7,6 +7,7 @@ import { customSectionUnits } from "@/lib/custom-section-units";
 import { detectLanguageName, knownLanguage } from "@/lib/document-language";
 import { certificationLabel, resumeCertifications, resumeCustomSections, resumePublications, sameName, type ProfileData } from "@/lib/profile";
 import { lineText } from "@/lib/changed-lines";
+import { headingPlan } from "@/lib/point-groups";
 import { inEditorOrder, skillsText } from "@/lib/skill-groups";
 import { plainText } from "@/lib/unit-text";
 
@@ -57,7 +58,8 @@ const INSTRUCTIONS = `You tailor a candidate's resume to one job, as JSON.
 - skills: the candidate's own skills, most relevant to this job first. Copy their names exactly as the profile spells them, even when everything else is in another language; you may leave out ones that don't help.
 - education: every entry by id, with its notes shortened or left empty.
 - The profile's certifications, publications and otherSections go on the resume word for word, so don't answer with them; the summary may mention them.
-- Each bullet is {"text", "serves"}, and summaryServes is the summary's serves.`;
+- Each bullet is {"text", "serves"}, and summaryServes is the summary's serves.
+- A bullet in the profile that starts with "## " is a sub-heading for the bullets after it. For a role or project that has them, keep each sub-heading as a bullet of its own (still starting with "## "), in the profile's order and saying the same thing in the resume's language, with one to three bullets under each taken from the bullets the profile has under it; such a role may have more than five bullets in all. Never move a bullet under another sub-heading, never invent or reword a sub-heading, and leave a sub-heading out only with all its bullets.`;
 
 /**
  * Said last, after the long profile, where a model weighs it most. The profile
@@ -175,8 +177,14 @@ export function resumeUnits(
 ): Unit[] {
   // What the model wrote goes through the character normaliser; the profile's own text (a skipped role's bullets, the citations) stays as it is.
   const plainBullet = (bullet: z.infer<typeof bulletSchema>) => (typeof bullet === "string" ? plainText(bullet) : { ...bullet, text: plainText(bullet.text) });
-  const roles = new Map(answer.roles.map((role) => [role.id, role.bullets.map(plainBullet)]));
-  const projects = new Map(answer.projects.map((project) => [project.id, project.bullets.map(plainBullet)]));
+  // A sub-heading ("## …", src/lib/point-groups.ts) is the profile's own or it goes: the model may keep one (in the
+  // resume's language), never write one, and one left without a bullet under it goes too.
+  const ownHeadings = (bullets: z.infer<typeof bulletSchema>[], own: string) => {
+    const plan = headingPlan(bullets.map((bullet) => (typeof bullet === "string" ? bullet : bullet.text)), own.split("\n"));
+    return bullets.flatMap((bullet, index) => (plan[index] === undefined ? [bullet] : plan[index] === null ? [] : [plan[index] as string]));
+  };
+  const roles = new Map(answer.roles.map((role) => [role.id, ownHeadings(role.bullets.map(plainBullet), profile.experience.find((entry) => entry.id === role.id)?.bullets ?? "")]));
+  const projects = new Map(answer.projects.map((project) => [project.id, ownHeadings(project.bullets.map(plainBullet), profile.projects.find((entry) => entry.id === project.id)?.bullets ?? "")]));
   // A role's or project's lines, and which requirements each serves (E30-4).
   const lines = (bullets: z.infer<typeof bulletSchema>[] | undefined, fallback: string) => {
     const kept = (bullets ?? fallback.split("\n")).map((bullet) => (typeof bullet === "string" ? { text: bullet.trim() } : { text: bullet.text.trim(), serves: bullet.serves })).filter((bullet) => bullet.text);

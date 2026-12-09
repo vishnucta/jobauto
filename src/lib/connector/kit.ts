@@ -1,5 +1,6 @@
 import "server-only";
 
+import { headingText, isHeadingLine } from "@/lib/point-groups";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -136,7 +137,8 @@ export function documentText(units: unknown): string {
   const parsed = unitsSchema.safeParse(units);
   if (!parsed.success) return "";
   return withoutPrivateParts(parsed.data)
-    .map((unit) => `## ${unit.label || unit.id}\n${unit.text}`)
+    // A role's own sub-headings ("## …" lines among its points) read as plain lines here, so they can't pass for parts.
+    .map((unit) => `## ${unit.label || unit.id}\n${unit.text.split("\n").map((line) => (isHeadingLine(line) ? `${headingText(line)}:` : line)).join("\n")}`)
     .join("\n\n");
 }
 

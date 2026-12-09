@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { withOwnHeadings } from "@/lib/point-groups";
 import { DocumentKind } from "@/generated/prisma/enums";
 import type { Unit } from "@/lib/application-data";
 import { bulletLines, isBulletUnit, plainText } from "@/lib/unit-text";
@@ -71,7 +72,8 @@ export const translateDocument: Task<TranslateInput, Translation> = async (provi
   const translated: Translation["translated"] = [];
   for (const part of answer.parts) {
     if (!given.has(part.unitId) || translated.some((entry) => entry.id === part.unitId)) continue;
-    const text = isBulletUnit(part.unitId) ? bulletLines(part.text) : plainText(part.text).trim();
+    // A role's sub-headings ("## …") are translated in place; none is added.
+    const text = isBulletUnit(part.unitId) ? withOwnHeadings(bulletLines(part.text), units.find((unit) => unit.id === part.unitId)?.text ?? "") : plainText(part.text).trim();
     if (text) translated.push({ id: part.unitId, text });
   }
   return {

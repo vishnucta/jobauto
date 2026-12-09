@@ -5037,6 +5037,619 @@ exports[`ResumeDocument > renders the demo profile in Modern 1`] = `
 </article>
 `;
 
+exports[`ResumeDocument > renders the demo profile in My Design 1`] = `
+<article
+  aria-label="Resume"
+  class="_page_fa1ef7 _centered_fa1ef7 _contour_fa1ef7 _headingBand_fa1ef7"
+  dir="ltr"
+  style="--page-height: 905; --paper-width: 210; --paper-height: 297; --pad-y: 50; --pad-x: 54; --gap: 20; --item-gap: 10; --font-size: 10.5; --line-height: 1.5; --head-font: var(--script-fonts), var(--typeface-greek-sans), var(--typeface-inter); --body-font: var(--script-fonts), var(--typeface-greek-sans), var(--typeface-inter); --accent: #1f3a5f; --name-size: 25; --name-weight: 600; --heading-size: 9.5; --heading-weight: 600; --heading-transform: uppercase; --heading-tracking: .14em; --heading-rule: 0; --heading-padding: 0; --sidebar-width: 150; --sidebar-gap: 28;"
+>
+  <div
+    aria-hidden="true"
+    class="_frame_fa1ef7"
+  />
+  <header
+    class="_contourHeader_fa1ef7"
+  >
+    <h1
+      class="_name_fa1ef7"
+    >
+      Jane Doe
+    </h1>
+    <p
+      class="_headline_fa1ef7"
+    >
+      Senior Product Designer
+    </p>
+    <div
+      class="_contourContacts_fa1ef7"
+    >
+      <div>
+        <p>
+          <span
+            class="_entryTitle_fa1ef7"
+          >
+            Mobile: 
+          </span>
+          <bdi
+            dir="ltr"
+          >
+            +31 6 1234 5678
+          </bdi>
+        </p>
+        <p>
+          <span
+            class="_entryTitle_fa1ef7"
+          >
+            Place: 
+          </span>
+          <bdi
+            dir="ltr"
+          >
+            Rotterdam, Netherlands
+          </bdi>
+        </p>
+      </div>
+      <div>
+        <p>
+          <span
+            class="_entryTitle_fa1ef7"
+          >
+            Email: 
+          </span>
+          <a
+            class="_contactLink_fa1ef7"
+            href="mailto:jane.doe@example.com"
+            rel="noreferrer"
+            target="_blank"
+          >
+            <bdi
+              dir="ltr"
+            >
+              jane.doe@example.com
+            </bdi>
+          </a>
+        </p>
+        <p>
+          <span
+            class="_entryTitle_fa1ef7"
+          >
+            Web: 
+          </span>
+          <a
+            class="_contactLink_fa1ef7"
+            href="https://example.com/"
+            rel="noreferrer"
+            target="_blank"
+          >
+            <bdi
+              dir="ltr"
+            >
+              example.com
+            </bdi>
+          </a>
+        </p>
+        <p>
+          <span
+            class="_entryTitle_fa1ef7"
+          >
+            Web: 
+          </span>
+          <a
+            class="_contactLink_fa1ef7"
+            href="https://linkedin.com/in/janedoe-example"
+            rel="noreferrer"
+            target="_blank"
+          >
+            <bdi
+              dir="ltr"
+            >
+              linkedin.com/in/janedoe-example
+            </bdi>
+          </a>
+        </p>
+      </div>
+    </div>
+  </header>
+  <div
+    class="_columns_fa1ef7"
+  >
+    <div
+      class="_column_fa1ef7"
+    >
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Profile
+        </h2>
+        <div
+          data-unit="summary"
+        >
+          <p
+            class="_summary_fa1ef7"
+          >
+            Product designer with nine years of experience turning complicated operational tools into calm, usable software. I like working close to engineering and closer to the people who use what we build.
+          </p>
+        </div>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Professional Experience
+        </h2>
+        <ul
+          class="_bullets_fa1ef7"
+        >
+          <li>
+            Experience with 
+            <span
+              class="_entryTitle_fa1ef7"
+            >
+              Northwind Logistics
+            </span>
+             (Mar 2021 – Present)
+          </li>
+          <li>
+            Experience with 
+            <span
+              class="_entryTitle_fa1ef7"
+            >
+              Fieldnote
+            </span>
+             (Jun 2018 – Feb 2021)
+          </li>
+          <li>
+            Experience with 
+            <span
+              class="_entryTitle_fa1ef7"
+            >
+              Studio Brik
+            </span>
+             (Sep 2015 – May 2018)
+          </li>
+        </ul>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Career Contour
+        </h2>
+        <div
+          class="_employer_fa1ef7"
+        >
+          <p
+            class="_employerBand_fa1ef7"
+          >
+            Northwind Logistics
+             (Mar 2021 – Present)
+          </p>
+          <p
+            class="_growthPath_fa1ef7"
+          >
+            Growth Path:
+          </p>
+          <div
+            class="_entry_fa1ef7"
+            data-unit="experience:e1"
+          >
+            <p
+              class="_contourRole_fa1ef7"
+            >
+              <span
+                class="_entryTitle_fa1ef7"
+              >
+                Senior Product Designer
+              </span>
+               – Mar 2021 – Present
+            </p>
+            <p
+              class="_descriptor_fa1ef7"
+            >
+              Freight platform for European carriers, 300 people
+            </p>
+            <p
+              class="_accountabilities_fa1ef7"
+            >
+              Accountabilities
+            </p>
+            <ul
+              class="_bullets_fa1ef7"
+            >
+              <li>
+                Led the redesign of the carrier portal used daily by 4,000+ dispatchers
+              </li>
+              <li>
+                Built and maintained the design system across six product teams
+              </li>
+              <li>
+                Mentored three junior designers through their first year
+              </li>
+            </ul>
+            <p
+              class="_entrySkills_fa1ef7"
+            >
+              <span
+                class="_accent_fa1ef7"
+              >
+                Skills · 
+              </span>
+              Interaction design, Design systems, User research, Workshop facilitation
+            </p>
+          </div>
+        </div>
+        <div
+          class="_employer_fa1ef7"
+        >
+          <p
+            class="_employerBand_fa1ef7"
+          >
+            Fieldnote
+             (Jun 2018 – Feb 2021)
+          </p>
+          <p
+            class="_growthPath_fa1ef7"
+          >
+            Growth Path:
+          </p>
+          <div
+            class="_entry_fa1ef7"
+            data-unit="experience:e2"
+          >
+            <p
+              class="_contourRole_fa1ef7"
+            >
+              <span
+                class="_entryTitle_fa1ef7"
+              >
+                Product Designer
+              </span>
+               – Jun 2018 – Feb 2021
+            </p>
+            <p
+              class="_descriptor_fa1ef7"
+            >
+              Note-taking app for field researchers
+            </p>
+            <p
+              class="_accountabilities_fa1ef7"
+            >
+              Accountabilities
+            </p>
+            <ul
+              class="_bullets_fa1ef7"
+            >
+              <li>
+                Designed the mobile note-taking app from first prototype to 120k users
+              </li>
+              <li>
+                Ran monthly research sessions with field researchers
+              </li>
+            </ul>
+            <p
+              class="_entrySkills_fa1ef7"
+            >
+              <span
+                class="_accent_fa1ef7"
+              >
+                Skills · 
+              </span>
+              Prototyping, User research, Figma
+            </p>
+          </div>
+        </div>
+        <div
+          class="_employer_fa1ef7"
+        >
+          <p
+            class="_employerBand_fa1ef7"
+          >
+            Studio Brik
+             (Sep 2015 – May 2018)
+          </p>
+          <p
+            class="_growthPath_fa1ef7"
+          >
+            Growth Path:
+          </p>
+          <div
+            class="_entry_fa1ef7"
+            data-unit="experience:e3"
+          >
+            <p
+              class="_contourRole_fa1ef7"
+            >
+              <span
+                class="_entryTitle_fa1ef7"
+              >
+                UX Designer
+              </span>
+               – Sep 2015 – May 2018
+            </p>
+            <p
+              class="_accountabilities_fa1ef7"
+            >
+              Accountabilities
+            </p>
+            <ul
+              class="_bullets_fa1ef7"
+            >
+              <li>
+                Delivered web projects for cultural institutions and municipalities
+              </li>
+            </ul>
+            <p
+              class="_entrySkills_fa1ef7"
+            >
+              <span
+                class="_accent_fa1ef7"
+              >
+                Skills · 
+              </span>
+              HTML & CSS, Interaction design
+            </p>
+          </div>
+        </div>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Projects
+        </h2>
+        <div
+          class="_entry_fa1ef7"
+          data-unit="project:p1"
+        >
+          <div
+            class="_entryHead_fa1ef7"
+          >
+            <p>
+              <span
+                class="_entryTitle_fa1ef7"
+              >
+                Tidewater design tokens
+              </span>
+              , 
+              <a
+                class="_link_fa1ef7"
+                href="https://github.com/janedoe/tidewater"
+                rel="noreferrer"
+                target="_blank"
+              >
+                <bdi
+                  dir="ltr"
+                >
+                  github.com/janedoe/tidewater
+                </bdi>
+              </a>
+            </p>
+            <span
+              class="_dates_fa1ef7"
+            >
+              Jan 2023 – Present
+            </span>
+          </div>
+          <ul
+            class="_bullets_fa1ef7"
+          >
+            <li>
+              Built an open-source Figma plugin that turns design tokens into CSS variables
+            </li>
+            <li>
+              Maintain it with two contributors; used by design teams at several logistics startups
+            </li>
+          </ul>
+          <p
+            class="_entrySkills_fa1ef7"
+          >
+            <span
+              class="_accent_fa1ef7"
+            >
+              Skills · 
+            </span>
+            Design systems, Figma, HTML & CSS
+          </p>
+        </div>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Education
+        </h2>
+        <div
+          class="_entry_fa1ef7"
+          data-unit="education:d1"
+        >
+          <div
+            class="_entryHead_fa1ef7"
+          >
+            <p>
+              <span
+                class="_entryTitle_fa1ef7"
+              >
+                MSc Design for Interaction
+              </span>
+              , 
+              TU Delft
+            </p>
+            <span
+              class="_dates_fa1ef7"
+            >
+              2013 – 2015
+            </span>
+          </div>
+          <p
+            class="_muted_fa1ef7"
+          >
+            Thesis on trust in automated scheduling tools
+          </p>
+        </div>
+        <div
+          class="_entry_fa1ef7"
+          data-unit="education:d2"
+        >
+          <div
+            class="_entryHead_fa1ef7"
+          >
+            <p>
+              <span
+                class="_entryTitle_fa1ef7"
+              >
+                BA Communication Design
+              </span>
+              , 
+              Willem de Kooning Academy
+            </p>
+            <span
+              class="_dates_fa1ef7"
+            >
+              2010 – 2013
+            </span>
+          </div>
+        </div>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Certifications
+        </h2>
+        <div
+          class="_entry_fa1ef7"
+          data-unit="certification:c1"
+        >
+          <div
+            class="_entryHead_fa1ef7"
+          >
+            <p>
+              <span
+                class="_entryTitle_fa1ef7"
+              >
+                Certified Accessibility Specialist
+              </span>
+              , 
+              Inclusive Design Institute
+            </p>
+            <span
+              class="_dates_fa1ef7"
+            >
+              Jun 2022
+            </span>
+          </div>
+          <p
+            class="_muted_fa1ef7"
+          >
+            Valid until Jun 2028
+             · 
+            Credential ID IDI-20481
+             · 
+            <a
+              class="_link_fa1ef7"
+              href="https://verify.example.org/IDI-20481"
+              rel="noreferrer"
+              target="_blank"
+            >
+              <bdi
+                dir="ltr"
+              >
+                verify.example.org/IDI-20481
+              </bdi>
+            </a>
+          </p>
+        </div>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Publications
+        </h2>
+        <div
+          class="_publication_fa1ef7"
+          data-unit="publication:u1"
+        >
+          <p>
+            <strong>
+              Doe, J.
+            </strong>
+            , & Vermeer, K. (2016). Trust in automated scheduling: A field study with dispatch planners. 
+            <em>
+              Proceedings of the Delft Design Conference
+            </em>
+            , 4, 112–121.
+             
+            <a
+              class="_link_fa1ef7"
+              href="https://doi.org/10.5555/12345678"
+              rel="noreferrer"
+              target="_blank"
+            >
+              <bdi
+                dir="ltr"
+              >
+                doi.org/10.5555/12345678
+              </bdi>
+            </a>
+          </p>
+        </div>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Skills
+        </h2>
+        <div
+          data-unit="skills"
+        >
+          <p
+            class="_skillLine_fa1ef7"
+          >
+            Interaction design · Design systems · Prototyping · User research · Figma · HTML & CSS · Workshop facilitation
+          </p>
+        </div>
+      </section>
+      <section
+        class="_section_fa1ef7"
+      >
+        <h2
+          class="_sectionTitle_fa1ef7"
+        >
+          Languages
+        </h2>
+        <div
+          data-unit="languages"
+        >
+          <p>
+            Dutch: Native · English: Fluent (C2) · German: Intermediate (B1)
+          </p>
+        </div>
+      </section>
+    </div>
+  </div>
+</article>
+`;
+
 exports[`ResumeDocument > renders the demo profile in Signal 1`] = `
 <article
   aria-label="Resume"

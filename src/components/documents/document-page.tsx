@@ -49,6 +49,7 @@ function themeClasses(theme: ResolvedTheme) {
     theme.centered && styles.centered,
     theme.banner && styles.banner,
     theme.timeline && styles.timeline,
+    theme.contour && styles.contour,
     theme.heading.marker === "bar" && styles.headingBar,
     theme.heading.marker === "band" && styles.headingBand,
   );

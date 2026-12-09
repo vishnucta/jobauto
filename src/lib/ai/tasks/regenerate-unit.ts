@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { withOwnHeadings } from "@/lib/point-groups";
 import { DocumentKind, type Tone } from "@/generated/prisma/enums";
 import { SIGN_OFF_UNIT, type Extracted, type Unit } from "@/lib/application-data";
 import { emailParts } from "@/lib/application-email";
@@ -114,7 +115,8 @@ export const regenerateUnit: Task<RegenerateInput, Unit> = async (provider, inpu
     creativity: options.creativity,
     signal: options.signal,
   });
-  const text = bullets ? bulletLines(answer.text) : plainText(answer.text).trim();
+  // A role's sub-headings ("## …") stay its own: the model can't add one.
+  const text = bullets ? withOwnHeadings(bulletLines(answer.text), unit.text) : plainText(answer.text).trim();
   // An English sign-off stays the tone's; a German one is "Mit freundlichen Grüßen", without a comma (jobauto fork).
   const english = /^english$/i.test(options.language ?? extracted.language ?? "English");
   const german = knownLanguage(options.language ?? extracted.language)?.tag === "de";

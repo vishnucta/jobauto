@@ -66,7 +66,8 @@ export function BulletsField({ value, onChange, placeholder }: { value: string; 
         className={cn(controlClassName, "resize-y px-3 py-[11px] leading-[1.6]")}
       />
       <p id={`${id}-hint`} className="text-label text-muted">
-        Select words and press B to set them in bold, like a result: here they show as **bold**.
+        Select words and press B to set them in bold, like a result: here they show as **bold**. Start a line with ## to make it a sub-heading for the points
+        under it; the My Design resume design prints those.
       </p>
     </div>
   );

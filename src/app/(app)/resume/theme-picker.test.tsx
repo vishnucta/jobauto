@@ -24,13 +24,13 @@ function renderPicker(activeId = "editorial") {
 }
 
 describe("ThemePicker", () => {
-  it("shows the thirteen built-in themes as buttons named after them, the active one in use (RES-2)", () => {
+  it("shows the fourteen built-in themes as buttons named after them, the active one in use (RES-2)", () => {
     renderPicker();
     expect(screen.getByRole("button", { name: "Editorial theme, in use" })).toBeInTheDocument();
-    for (const name of ["Classic", "Modern", "Minimal", "Technical", "Ledger", "Signal", "Studio", "Chronicle", "Folio", "Console", "Atlas", "Lebenslauf"]) {
+    for (const name of ["Classic", "Modern", "Minimal", "Technical", "Ledger", "Signal", "Studio", "Chronicle", "Folio", "Console", "Atlas", "Lebenslauf", "My Design"]) {
       expect(screen.getByRole("button", { name: `${name} theme` })).toBeInTheDocument();
     }
-    expect(screen.getAllByText("Jane Doe")).toHaveLength(13);
+    expect(screen.getAllByText("Jane Doe")).toHaveLength(14);
   });
 
   it("sketches a banner theme's name on its accent, in the color that reads on it", () => {

@@ -3,8 +3,10 @@ import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { CitationText } from "@/components/citation";
 import { PhotoPosition, PhotoShape, type PaperSize, type ThemeLayout } from "@/generated/prisma/enums";
 import { cn } from "@/lib/cn";
+import { byEmployer, contourLabels, employerDates } from "@/lib/contour-labels";
 import { documentLabels } from "@/lib/document-labels";
 import { documentLanguage } from "@/lib/document-language";
+import { isHeadingLine, pointGroups } from "@/lib/point-groups";
 import type { ProfileData } from "@/lib/profile";
 import { resumeContent, type ResumeContent, type ResumeOptions, type ResumeRole } from "@/lib/resume-content";
 import { customKey, DEFAULT_SECTION_LAYOUT, inSidebar, sectionHeading, type SectionLayout, shownSections } from "@/lib/resume-sections";
@@ -57,25 +59,34 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
   const { shape, position } = resolved.photo;
   const photo = (size: "header" | "sidebar", className?: string) =>
     content.photo && <ResumePhoto key="photo" src={content.photo} name={content.name} shape={shape} size={size} className={className} />;
-  // A role, paid or volunteering (#294).
-  const role = (entry: ResumeRole) => (
+  const contour = resolved.contour;
+  const words = contourLabels(labels.locale);
+  // When each role ran, to give an employer's whole time whatever order its roles are in.
+  const span = (entry: { id: string; dates: string }) => {
+    const own = profile.experience.find((item) => item.id === entry.id);
+    const month = (year: number | null | undefined, at: number | null | undefined) => (year ?? 0) * 12 + (at ?? 0);
+    return { dates: entry.dates, from: month(own?.startYear, own?.startMonth), until: own?.current ? Infinity : month(own?.endYear ?? own?.startYear, own?.endMonth ?? (own?.endYear ? 0 : own?.startMonth)) };
+  };
+  // A role, paid or volunteering (#294). In a career contour its employer is on the band above it, unless it stands alone.
+  const role = (entry: ResumeRole, underEmployer = false) => (
     <Fragment key={entry.id}>
       {renderUnit({
         id: `experience:${entry.id}`,
         className: styles.entry,
-        head: <EntryHead title={entry.role} at={entry.company} dates={entry.dates} timeline={resolved.timeline} />,
+        head: contour ? (
+          <p className={styles.contourRole}>
+            <span className={styles.entryTitle}>{entry.role}</span>
+            {!underEmployer && entry.company && `, ${entry.company}`}
+            {entry.dates && ` – ${entry.dates}`}
+          </p>
+        ) : (
+          <EntryHead title={entry.role} at={entry.company} dates={entry.dates} timeline={resolved.timeline} />
+        ),
         children: (
           <>
             {entry.descriptor && <p className={styles.descriptor}>{entry.descriptor}</p>}
-            {entry.bullets.length > 0 && (
-              <ul className={styles.bullets}>
-                {entry.bullets.map((bullet, index) => (
-                  <li key={index}>
-                    <CitationText text={bullet} />
-                  </li>
-                ))}
-              </ul>
-            )}
+            {contour && entry.bullets.length > 0 && <p className={styles.accountabilities}>{words.accountabilities}</p>}
+            <Points lines={entry.bullets} grouped={contour} />
             {entry.skills.length > 0 && (
               <p className={styles.entrySkills}>
                 <span className={styles.accent}>{`${labels.skills} · `}</span>
@@ -110,14 +121,43 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
         {renderUnit({ id: "summary", children: <p className={styles.summary}>{content.summary}</p> })}
       </DocumentSection>
     ),
-    experience: content.experience.length > 0 && (
-      <DocumentSection key="experience" title={sectionHeading(sections, "experience", labels.experience)}>
-        {content.experience.map(role)}
-      </DocumentSection>
-    ),
+    experience:
+      content.experience.length > 0 &&
+      (contour ? (
+        // The employers at a glance, then each one in full on its own band.
+        <Fragment key="experience">
+          <DocumentSection title={words.overview}>
+            <ul className={styles.bullets}>
+              {byEmployer(content.experience).map((employer, index) => (
+                <li key={index}>
+                  {`${words.experienceWith} `}
+                  <span className={styles.entryTitle}>{employer.company || employer.roles[0].role}</span>
+                  {employerDates(employer.roles.map(span)) && ` (${employerDates(employer.roles.map(span))})`}
+                </li>
+              ))}
+            </ul>
+          </DocumentSection>
+          <DocumentSection title={sectionHeading(sections, "experience", words.career)}>
+            {byEmployer(content.experience).map((employer, index) => (
+              <div key={index} className={styles.employer}>
+                <p className={styles.employerBand}>
+                  {employer.company || employer.roles[0].role}
+                  {employerDates(employer.roles.map(span)) && ` (${employerDates(employer.roles.map(span))})`}
+                </p>
+                <p className={styles.growthPath}>{`${words.growthPath}:`}</p>
+                {employer.roles.map((entry) => role(entry, true))}
+              </div>
+            ))}
+          </DocumentSection>
+        </Fragment>
+      ) : (
+        <DocumentSection key="experience" title={sectionHeading(sections, "experience", labels.experience)}>
+          {content.experience.map((entry) => role(entry))}
+        </DocumentSection>
+      )),
     volunteering: content.volunteering.length > 0 && (
       <DocumentSection key="volunteering" title={sectionHeading(sections, "volunteering", labels.volunteering)}>
-        {content.volunteering.map(role)}
+        {content.volunteering.map((entry) => role(entry))}
       </DocumentSection>
     ),
     projects: content.projects.length > 0 && (
@@ -137,15 +177,7 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
               ),
               children: (
                 <>
-                  {project.bullets.length > 0 && (
-                    <ul className={styles.bullets}>
-                      {project.bullets.map((bullet, index) => (
-                        <li key={index}>
-                          <CitationText text={bullet} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  <Points lines={project.bullets} grouped={contour} />
                   {project.skills.length > 0 && (
                     <p className={styles.entrySkills}>
                       <span className={styles.accent}>{`${labels.skills} · `}</span>
@@ -269,6 +301,43 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
   // A tinted sidebar is drawn as a panel, unless there's nothing in it.
   const panel = resolved.tintedSidebar && sidebar.length > 0 ? sidebar : null;
 
+  const details = content.contactDetails;
+  const labelled = (label: string, value: string) =>
+    value && (
+      <p>
+        <span className={styles.entryTitle}>{`${label}: `}</span>
+        <ContactDetail>{value}</ContactDetail>
+      </p>
+    );
+  // A career contour's header: the name centred, then the contact details by name, phone and place at the start and email at the end.
+  const contourHeader = (
+    <header className={styles.contourHeader}>
+      {photo("header", styles.photoAbove)}
+      <h1 className={styles.name}>{content.name}</h1>
+      {content.headline && <p className={styles.headline}>{content.headline}</p>}
+      {details.dateOfBirth && (
+        <p>
+          <span className={styles.entryTitle}>{`${words.dateOfBirth}: `}</span>
+          {details.dateOfBirth}
+        </p>
+      )}
+      {(details.phone || details.place || details.email || details.links.length > 0) && (
+        <div className={styles.contourContacts}>
+          <div>
+            {labelled(words.mobile, details.phone)}
+            {labelled(words.place, details.place)}
+          </div>
+          <div>
+            {labelled(words.email, details.email)}
+            {details.links.map((link) => (
+              <Fragment key={link}>{labelled(words.web, link)}</Fragment>
+            ))}
+          </div>
+        </div>
+      )}
+    </header>
+  );
+
   const title = (
     <>
       <h1 className={styles.name}>{content.name}</h1>
@@ -281,12 +350,18 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
 
   return (
     <DocumentPage theme={resolved} paper={paper} lang={lang} dir={dir} label="Resume">
-      <header className={cn(styles.header, beside && styles.headerWithPhoto)}>
-        {position === PhotoPosition.ABOVE_NAME && photo("header", styles.photoAbove)}
-        {position === PhotoPosition.HEADER_START && photo("header")}
-        {beside ? <div className={styles.headerText}>{title}</div> : title}
-        {position === PhotoPosition.HEADER_END && photo("header")}
-      </header>
+      {/* The frame round each page: drawn here for print, on the sheets in the paged preview (document.module.css). */}
+      {contour && <div className={styles.frame} aria-hidden />}
+      {contour ? (
+        contourHeader
+      ) : (
+        <header className={cn(styles.header, beside && styles.headerWithPhoto)}>
+          {position === PhotoPosition.ABOVE_NAME && photo("header", styles.photoAbove)}
+          {position === PhotoPosition.HEADER_START && photo("header")}
+          {beside ? <div className={styles.headerText}>{title}</div> : title}
+          {position === PhotoPosition.HEADER_END && photo("header")}
+        </header>
+      )}
       <div className={styles.columns}>
         {columns.map((column, index) => (
           <div key={index} className={cn(styles.column, column === panel && styles.sidebarPanel)}>
@@ -318,6 +393,34 @@ function ResumePhoto({ src, name, shape, size, className }: { src: string; name:
       style={{ "--photo-width": width, "--photo-height": height } as CSSProperties}
     />
   );
+}
+
+/**
+ * A role's or project's points. A line that starts with "## " is a sub-heading (src/lib/point-groups.ts): a career
+ * contour draws it in bold above its points; every other structure leaves it out and lists the points as one list.
+ */
+function Points({ lines, grouped }: { lines: string[]; grouped: boolean }) {
+  const list = (points: string[]) =>
+    points.length > 0 && (
+      <ul className={styles.bullets}>
+        {points.map((point, index) => (
+          <li key={index}>
+            <CitationText text={point} />
+          </li>
+        ))}
+      </ul>
+    );
+  if (!grouped) return list(lines.filter((line) => !isHeadingLine(line)));
+  return pointGroups(lines).map((group, index) => (
+    <Fragment key={index}>
+      {group.heading && (
+        <p className={styles.pointHeading}>
+          <CitationText text={group.heading} />
+        </p>
+      )}
+      {list(group.points.map((point) => point.text))}
+    </Fragment>
+  ));
 }
 
 /** "Sep 2015 – May 2018" that, in a narrow column, only wraps after the dash. */

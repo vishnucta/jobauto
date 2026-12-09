@@ -4,6 +4,7 @@ import { DocumentKind } from "@/generated/prisma/enums";
 import { extractedSchema, matchSchema, unitsSchema, type Extracted, type Match, type Unit } from "@/lib/application-data";
 import { readJson } from "@/lib/application-documents";
 import { lineText } from "@/lib/changed-lines";
+import { contourLabels } from "@/lib/contour-labels";
 import { documentLabels, ENGLISH_LABELS, type DocumentLabels } from "@/lib/document-labels";
 import { detectLanguageName, knownLanguage } from "@/lib/document-language";
 import { updateDocuments } from "@/lib/document-units";
@@ -14,6 +15,7 @@ import { renderDocumentPdf } from "@/lib/pdf/documents";
 import { countPdfPages } from "@/lib/pdf/pages";
 import { prisma } from "@/lib/prisma";
 import { sameName, type ProfileData } from "@/lib/profile";
+import { isHeadingLine } from "@/lib/point-groups";
 import { loadProfile } from "@/lib/profile-data";
 import { loadProfileSettings, profileIdOr } from "@/lib/profiles";
 import { resumeContent, sectionsWithContent, type ResumeContent } from "@/lib/resume-content";
@@ -123,6 +125,8 @@ type Inputs = {
   settings: SettingsData;
   /** Whether the printed layout has a sidebar: a tailored resume's folds into one column unless it follows the theme's (APP-4). */
   split: boolean;
+  /** Whether it prints as a career contour (jobauto fork): the employers at a glance, then the career under a heading of its own. */
+  contour: boolean;
   /** The sections' order, which are off and what they're called (#297, #339): the application's own, or the base resume's. */
   sections: SectionLayout;
   /** The document's language by name; "" for an application without one recorded. */
@@ -157,6 +161,7 @@ async function loadInputs(doc: "base" | "resume", applicationId: string, profile
       profile,
       settings,
       split: hasSidebar(baseTheme.layout),
+      contour: baseTheme.structure === "CONTOUR" && baseTheme.layout === "SINGLE",
       sections: own.resumeSections,
       language: own.resumeLanguage ?? "English",
       includeReferences: settings.includeRefs,
@@ -199,6 +204,7 @@ async function loadInputs(doc: "base" | "resume", applicationId: string, profile
     profile: copy ? frozenProfile(copy, profile) : profile,
     settings,
     split: application.followThemeLayout && hasSidebar(theme.layout),
+    contour: theme.structure === "CONTOUR" && (theme.layout === "SINGLE" || !application.followThemeLayout),
     sections,
     language: application.language,
     units,
@@ -259,10 +265,11 @@ export async function checkResume(doc: "base" | "resume", applicationId = "", pr
  * The section headings the resume prints (src/components/documents/resume-document.tsx),
  * main column first: the sections it shows, in its order, by what it calls them (#297, #339).
  */
-function printedHeadings(content: ResumeContent, labels: DocumentLabels, { split, sections, profile }: Inputs, shown: string[]): string[] {
+function printedHeadings(content: ResumeContent, labels: DocumentLabels, { split, contour, sections, profile }: Inputs, shown: string[]): string[] {
+  const words = contourLabels(labels.locale);
   const usual: Record<string, string> = {
     summary: labels.profile,
-    experience: labels.experience,
+    experience: contour ? words.career : labels.experience,
     volunteering: labels.volunteering,
     projects: labels.projects,
     education: labels.education,
@@ -277,7 +284,9 @@ function printedHeadings(content: ResumeContent, labels: DocumentLabels, { split
   const heading = (key: string) => sectionHeading(sections, key, usual[key] ?? "");
   // A sidebar keeps Skills, Languages and the inline sections, after the contact details, wherever they are in the order.
   const side = (key: string) => split && inSidebar(key, profile.customSections);
-  const headings = [...shown.filter((key) => !side(key)).map(heading), split && content.contacts.length > 0 && labels.contact, ...shown.filter(side).map(heading)];
+  // A career contour lists the employers under a heading of its own before the career.
+  const main = (key: string) => (contour && key === "experience" ? [words.overview, heading(key)] : [heading(key)]);
+  const headings = [...shown.filter((key) => !side(key)).flatMap(main), split && content.contacts.length > 0 && labels.contact, ...shown.filter(side).map(heading)];
   return headings.filter((heading): heading is string => typeof heading === "string" && heading !== "");
 }
 
@@ -299,7 +308,8 @@ function expectedTexts(content: ResumeContent, headings: string[], shown: string
     UNSPACED.test(bullet) ? fold(bullet).replace(/ /g, "").slice(0, BULLET_CHARACTERS) : fold(bullet).split(" ").slice(0, BULLET_WORDS).join(" ");
   const entry = (name: string, title: string, bullets: string[]): Expected[] => [
     { label: `the title of the ${name}`, text: title },
-    ...bullets.map((bullet, index) => ({ label: `bullet ${index + 1} of the ${name}`, text: start(bullet) })),
+    // A sub-heading line ("## …") only prints in a career contour, so it isn't asked for.
+    ...bullets.filter((bullet) => !isHeadingLine(bullet)).map((bullet, index) => ({ label: `bullet ${index + 1} of the ${name}`, text: start(bullet) })),
   ];
   return [
     { label: "your name", text: content.name },

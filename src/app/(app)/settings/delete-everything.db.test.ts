@@ -128,7 +128,7 @@ describe("deleteEverything (E10-8)", () => {
     expect(await prisma().agentSearch.count()).toBe(0);
     expect(await prisma().agentCandidateSearch.count()).toBe(0);
     expect(await prisma().connection.count()).toBe(0);
-    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(13);
+    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(14);
     expect(await readdir(dataDir.path)).toEqual([]);
   });
 

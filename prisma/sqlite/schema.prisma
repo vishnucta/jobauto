@@ -432,6 +432,14 @@ enum Density {
   AIRY
 }
 
+/// How a resume lays out its roles (jobauto fork). CONTOUR: a list of the
+/// employers first, then each employer on a band with its growth path and
+/// accountabilities, arrow bullets and a frame round each page.
+enum ResumeStructure {
+  STANDARD
+  CONTOUR
+}
+
 /// A resume theme (RES-2…RES-4). Built-in themes use their slug as id
 /// ("editorial") and are read-only: the app never edits them, the seed keeps
 /// them in sync, and a trigger stops them from being deleted.
@@ -452,6 +460,7 @@ model Theme {
   dateStyle     DateStyle     @default(INLINE)
   photoShape    PhotoShape    @default(CIRCLE)
   photoPosition PhotoPosition @default(HEADER_END)
+  structure     ResumeStructure @default(STANDARD)
   documents     Document[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
