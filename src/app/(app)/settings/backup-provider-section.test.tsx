@@ -76,10 +76,10 @@ describe("BackupProviderSection (jobauto fork)", () => {
     render(
       <BackupProviderSection
         initial={{ ...none, provider: "ANTHROPIC", baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5-5", keyState: "set", keyEnding: "9xyz" }}
-        fallback={{ failures: 3, until, reason: "The AI provider is limiting requests right now. Wait a minute and try again." }}
+        fallback={{ failures: 1, until, reason: "The AI provider is limiting requests right now. Wait a minute and try again." }}
         primary={groq}
       />,
     );
-    expect(screen.getByText(/The backup is answering everything until 14:32, after 3 failures in a row: The AI provider is limiting requests/)).toBeInTheDocument();
+    expect(screen.getByText(/The backup is answering everything until 14:32, because the provider above failed: The AI provider is limiting requests/)).toBeInTheDocument();
   });
 });
