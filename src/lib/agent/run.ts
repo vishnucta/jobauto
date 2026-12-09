@@ -22,6 +22,7 @@ import { saveScore } from "@/lib/posting-scores";
 import { postingStates } from "@/lib/postings";
 import { prisma } from "@/lib/prisma";
 import { noteAgencies } from "@/lib/recruiters/store";
+import { inBatches } from "@/lib/query-batches";
 import { levelsProblem, listProfiles, profileIdOr, type LevelsProblem } from "@/lib/profiles";
 import { breakdownOf, type PostingFit } from "@/lib/fit";
 import { loadPostingScorer, loadScoringProfile, scoringProblem } from "@/lib/scoring";
@@ -135,10 +136,12 @@ async function newPostings(postings: readonly FoundPosting[]): Promise<FoundPost
   // Each posting's keys: its own, and one for each other place it's listed to apply at (jobauto fork).
   const keys = unseen.map(agentDedupeKeys);
   // A posting a run skipped (E32-5) isn't seen yet: a later run can still score it.
-  const known = await prisma.agentCandidate.findMany({
-    where: { skipReason: null, OR: [...unseen.map(({ source, externalId }) => ({ source, externalId })), { dedupeKey: { in: keys.flat() } }] },
-    select: { source: true, externalId: true, dedupeKey: true },
-  });
+  const known = await inBatches(unseen, (batch) =>
+    prisma.agentCandidate.findMany({
+      where: { skipReason: null, OR: [...batch.map(({ source, externalId }) => ({ source, externalId })), { dedupeKey: { in: batch.flatMap(agentDedupeKeys) } }] },
+      select: { source: true, externalId: true, dedupeKey: true },
+    }),
+  );
   const seen = new Set(known.flatMap((candidate) => [postingKey(candidate), candidate.dedupeKey]));
   // The same job twice in one page counts once too.
   return unseen.filter((posting, index) => {
@@ -365,7 +368,7 @@ async function evaluateAgentPostings(
   // Scores kept before, per profile (E25-5): they cost nothing again.
   const scoreKey = (posting: Pick<FoundPosting, "source" | "externalId">, profileId: string) => `${postingKey(posting)}|${profileId}`;
   const known = new Map(
-    (await prisma.postingScore.findMany({ where: { OR: reachable.map(({ source, externalId }) => ({ source, externalId })) } })).map((row) => [
+    (await inBatches(reachable, (batch) => prisma.postingScore.findMany({ where: { OR: batch.map(({ source, externalId }) => ({ source, externalId })) } }))).map((row) => [
       scoreKey(row, row.profileId),
       { data: { score: row.score, reasons: stringsOf(row.reasons), redFlags: stringsOf(row.redFlags), breakdown: breakdownOf(row.breakdown) }, scoredWith: row.scoredWith },
     ]),

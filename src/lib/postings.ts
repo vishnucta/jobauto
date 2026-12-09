@@ -8,6 +8,7 @@ import { stringsOf } from "@/lib/agent/candidates";
 import { lockAgentSearches } from "@/lib/agent/searches";
 import { prisma } from "@/lib/prisma";
 import { noteAgencies } from "@/lib/recruiters/store";
+import { inBatches } from "@/lib/query-batches";
 
 // Postings in the positions library (E22-5): every posting a search found,
 // and what the user did with it (E14-5): saved, dismissed, or started an
@@ -138,8 +139,8 @@ export async function postingStates(found: readonly (PostingRef & { url: string;
   if (found.length === 0) return new Map();
   const refs = found.map(({ source, externalId }) => ({ source, externalId }));
   const [stored, applications, scores, candidates] = await Promise.all([
-    db.posting.findMany({
-      where: { OR: found.map(({ source, externalId }) => ({ source, externalId })) },
+    inBatches(refs, (batch) => db.posting.findMany({
+      where: { OR: batch },
       select: {
         id: true,
         source: true,
@@ -158,12 +159,12 @@ export async function postingStates(found: readonly (PostingRef & { url: string;
           orderBy: { foundAt: "asc" },
         },
       },
-    }),
+    })),
     // An agent draft waiting for review isn't applied for yet (#195).
     db.application.findMany({ where: { postingUrl: { not: "" }, awaitingReview: false }, select: { id: true, postingUrl: true, status: true }, orderBy: { createdAt: "asc" } }),
-    db.postingScore.findMany({ where: { OR: refs }, include: { profile: { select: { name: true, sort: true, createdAt: true } } } }),
+    inBatches(refs, (batch) => db.postingScore.findMany({ where: { OR: batch }, include: { profile: { select: { name: true, sort: true, createdAt: true } } } })),
     // A posting the agent only skipped (E32-5) isn't one of its finds.
-    db.agentCandidate.findMany({ where: { OR: refs, skipReason: null }, select: { id: true, source: true, externalId: true, status: true, applicationId: true } }),
+    inBatches(refs, (batch) => db.agentCandidate.findMany({ where: { OR: batch, skipReason: null }, select: { id: true, source: true, externalId: true, status: true, applicationId: true } })),
   ]);
   const candidateOf = new Map(candidates.map((candidate) => [postingKey(candidate), candidate]));
   // Each posting's scores, a profile's name only when there are several (E25-5).
