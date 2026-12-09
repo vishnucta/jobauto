@@ -42,7 +42,7 @@ describe("POST /api/profile/import (E4-10)", () => {
     expect(await response.json()).toEqual({ jobId: "job-1" });
     expect(startJob).toHaveBeenCalledWith(
       expect.objectContaining({ type: "import-profile" }),
-      { resume: expect.stringContaining("Led the redesign of the payout flow") },
+      { resume: expect.stringContaining("Led the redesign of the payout flow"), wording: "as-is" },
       { key: "profile-import" },
     );
     // Only one resume's text is kept: earlier readings go first.
@@ -55,7 +55,7 @@ describe("POST /api/profile/import (E4-10)", () => {
     expect(await response.json()).toEqual({ jobId: "job-1" });
     expect(startJob).toHaveBeenCalledWith(
       expect.objectContaining({ type: "import-profile" }),
-      { resume: "John Doe\n\nExperience\n\nDesign Lead, Acme Payments, 2021 – present\n\n- Led the redesign of the payout flow for merchants" },
+      { resume: "John Doe\n\nExperience\n\nDesign Lead, Acme Payments, 2021 – present\n\n- Led the redesign of the payout flow for merchants", wording: "as-is" },
       { key: "profile-import" },
     );
   });

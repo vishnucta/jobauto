@@ -53,7 +53,7 @@ import {
   storePhoto,
 } from "@/lib/profile-edits";
 import { findOrCreateSkill } from "@/lib/profile-entries";
-import { importCounts, type ImportedProfile, type ImportMode } from "@/lib/profile-import";
+import { allFixKeys, importCounts, type ImportedProfile, type ImportMode } from "@/lib/profile-import";
 import { levelRange, levelRangeLabel, PROFILE_LEVELS, type ProfileLevel } from "@/lib/profile-levels";
 import { workplaceSchema, type WorkMode } from "@/lib/profile-workplace";
 import { listProfiles, loadProfileLevels, loadProfileSettings, loadProfileWorkplace, saveProfileLevels, saveProfileWorkplace } from "@/lib/profiles";
@@ -300,6 +300,10 @@ function importView({ basics, ...profile }: ImportedProfile) {
       volunteering: entry.volunteering || undefined,
       ...datesOf(entry),
       bullets: points(entry.bullets),
+      // Points that aren't in the resume word for word, the spelling fixes waiting for a yes, and suggested sub-headings (jobauto fork).
+      changed_points: entry.changedLines.length > 0 ? entry.changedLines.map((line) => entry.bullets.split("\n")[line]).filter(Boolean) : undefined,
+      spelling_fixes: entry.fixes.length > 0 ? entry.fixes.map((fix) => ({ original: entry.bullets.split("\n")[fix.line], fixed: fix.fixed })) : undefined,
+      suggested_sub_headings: entry.groups.length > 0 ? entry.groups.map((group) => ({ heading: group.heading, points: group.lines.map((line) => entry.bullets.split("\n")[line]) })) : undefined,
       skills: entry.skills,
       check: check(entry.unverified),
     })),
@@ -308,9 +312,13 @@ function importView({ basics, ...profile }: ImportedProfile) {
       has_link: filled(entry.link),
       ...datesOf(entry),
       bullets: points(entry.bullets),
+      changed_points: entry.changedLines.length > 0 ? entry.changedLines.map((line) => entry.bullets.split("\n")[line]).filter(Boolean) : undefined,
+      spelling_fixes: entry.fixes.length > 0 ? entry.fixes.map((fix) => ({ original: entry.bullets.split("\n")[fix.line], fixed: fix.fixed })) : undefined,
       skills: entry.skills,
       check: check(entry.unverified),
     })),
+    other_sections: profile.sections.length > 0 ? profile.sections.map((section) => ({ title: section.title, items: section.items, check: check(section.unverified) })) : undefined,
+    summary_spelling_fix: profile.summaryFix ?? undefined,
     education: profile.education.map((entry) => ({ degree: entry.degree, school: entry.school, ...datesOf(entry), notes: entry.notes, check: check(entry.unverified) })),
     certifications: profile.certifications.map((entry) => ({
       name: entry.name,
@@ -1094,11 +1102,15 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
       description:
         "Has Dossier's own AI model read a pasted resume into a profile, as the Import screen does; nothing goes into the profile yet, and an earlier reading is set aside. " +
         "The text, contact details included, goes to the AI provider set in Dossier, so tell the user first; without a provider, fill in the profile yourself with the other profile tools. " +
+        "Every point is copied word for word, with a role's sub-headings kept as lines that start with \"## \". Ask the user first whether the AI may fix spelling and grammar (wording fix_spelling) or should take the resume as it is (as_is, the default). " +
         "Follow it with check_task, then finish_profile_import.",
-      inputSchema: z.object({ resume_text: z.string().trim().min(1).max(100_000).describe("The resume's whole text") }),
+      inputSchema: z.object({
+        resume_text: z.string().trim().min(1).max(100_000).describe("The resume's whole text"),
+        wording: z.enum(["as_is", "fix_spelling"]).default("as_is").describe("as_is: nothing is changed. fix_spelling: spelling and grammar fixes are proposed, each shown next to the original"),
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async ({ resume_text }) => {
+    async ({ resume_text, wording }) => {
       if (!(await isAiUsable())) {
         return failure(
           "Dossier has no AI model of its own set up to read the resume. Read it yourself and fill in the profile with update_profile_basics, edit_profile_items and save_profile_entry.",
@@ -1110,7 +1122,7 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
       const reader = providerOption((await loadAiConfig()).provider);
       // Only one resume's text is kept: earlier readings go first, as on the Import screen.
       await discardProfileImports();
-      const taskId = await startJob(importProfileJob, { resume: read.text }, { key: "profile-import" });
+      const taskId = await startJob(importProfileJob, { resume: read.text, wording: wording === "fix_spelling" ? "fix-spelling" : "as-is" }, { key: "profile-import" });
       return started(taskId, {
         sent_to: reader.vendor ?? (reader.local ? "your own AI server" : "your AI server"),
         link: linkTo(`/profile/import?job=${taskId}`),
@@ -1126,15 +1138,17 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
       description:
         "Shows what a resume reading found (choice show), then does what the user chose: merge adds it to the profile, and the resume wins where both say something; " +
         "replace clears the profile's own headline, summary, skills, roles, projects, education, certifications, publications and references first, and keeps what every profile shares; discard sets it aside. " +
-        "Only merge or replace once the user has seen it and said so.",
+        "Only merge or replace once the user has seen it and said so. A reading may hold spelling_fixes (only when they were asked for) and suggested_sub_headings: show both, and pass use_fixes and use_suggested_sub_headings as the user decides.",
       inputSchema: z.object({
         task_id: z.string().min(1).max(100).optional().describe("From import_profile_from_resume; leave it out for the latest reading, also one from the Import screen"),
         choice: z.enum(["show", "merge", "replace", "discard"]).default("show"),
         profile: profileInput.describe("The profile it goes into on merge or replace; the first when left out"),
+        use_fixes: z.boolean().default(true).describe("Whether merge or replace takes the reading's spelling fixes; false keeps every point as the resume has it"),
+        use_suggested_sub_headings: z.boolean().default(false).describe("Whether merge or replace puts the suggested sub-headings between the points of the roles that have a suggestion"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
-    async ({ task_id, choice, profile: asked }) => {
+    async ({ task_id, choice, profile: asked, use_fixes, use_suggested_sub_headings }) => {
       const job = await prisma.job.findFirst({
         where: { type: importProfileJob.type, ...(task_id ? { id: task_id } : {}) },
         orderBy: { createdAt: "desc" },
@@ -1166,7 +1180,10 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
       const chosen = await chooseProfile(asked);
       if ("failure" in chosen) return chosen.failure;
       try {
-        await applyProfileImportJob(job.id, chosen.id, choice as ImportMode);
+        await applyProfileImportJob(job.id, chosen.id, choice as ImportMode, {
+          keepOriginal: use_fixes ? [] : allFixKeys(profile),
+          acceptGroups: use_suggested_sub_headings ? profile.experience.flatMap((entry, index) => (entry.groups.length > 0 ? [index] : [])) : [],
+        });
       } catch (error) {
         if (!(error instanceof ActionError)) throw error;
         return failure("That reading is no longer there. Start again with import_profile_from_resume.");

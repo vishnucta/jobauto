@@ -150,7 +150,7 @@ describe("extractProfile (E4-10)", () => {
   it("checks the answer: dates in range, levels, one of each skill, and names looked up in the resume", async () => {
     const provider = new MockProvider({ reply: () => answer });
     const { data, promptVersion } = await extractProfile(provider, { resume: RESUME, today: new Date("2026-09-29") }, options);
-    expect(promptVersion).toBe("extract-profile@7");
+    expect(promptVersion).toBe("extract-profile@8");
     // The levels are guessed, put in order, and shown to confirm (E24-3).
     expect(data.levels).toEqual({ from: "senior", to: "lead" });
     expect(data.basics).toEqual({
@@ -189,6 +189,9 @@ describe("extractProfile (E4-10)", () => {
         endMonth: null,
         current: true,
         unverified: [],
+        changedLines: [],
+        fixes: [],
+        groups: [],
       },
       {
         role: "Product Designer",
@@ -204,6 +207,9 @@ describe("extractProfile (E4-10)", () => {
         endMonth: null,
         current: false,
         unverified: [],
+        changedLines: [],
+        fixes: [],
+        groups: [],
       },
       // Volunteering is marked (#294).
       {
@@ -220,6 +226,9 @@ describe("extractProfile (E4-10)", () => {
         endMonth: null,
         current: true,
         unverified: [],
+        changedLines: [],
+        fixes: [],
+        groups: [],
       },
     ]);
     // Projects (PRO-13) are read like roles; one without a name is dropped.
@@ -235,6 +244,9 @@ describe("extractProfile (E4-10)", () => {
         endMonth: null,
         current: false,
         unverified: [],
+        changedLines: [],
+        fixes: [],
+        groups: [],
       },
     ]);
     expect(data.education[0]).toMatchObject({ degree: "MSc Interaction Design", school: "TU Delft", unverified: [] });
@@ -276,5 +288,120 @@ describe("extractProfile (E4-10)", () => {
     const provider = new MockProvider({ reply: () => ({ ...answer, basics: { ...answer.basics, dob: "1990-02-30" } }) });
     const { data } = await extractProfile(provider, { resume: RESUME }, options);
     expect(data.basics.dob).toBeUndefined();
+  });
+  // A resume with framed bands, an overview list, "Growth Path" and "Accountabilities" (jobauto fork): PDF text gives
+  // its bullets as a private-use character and its band headings at the end of the page.
+  it("copies points word for word, keeps sub-headings, marks a reworded point and lists one left out", async () => {
+    const resume = [
+      "Erika Mustermann",
+      "Experience with Beispiel Bank AG (Jan 2020 – Present)",
+      "Experience with Muster & Partner (2016 – 2019)",
+      "Growth Path: Senior Accountant (Jan 2020 – Present)",
+      "Accountabilities",
+      "❖ Bank Accounting and Reconciliation",
+      "\uF0DC Reconciled 12 bank accounts every day and cleared",
+      "open items within the week",
+      "\uF0DC Answered vendor queires within 2 days",
+      "❖ Month-End Reporting",
+      "\uF0DC Closed the month within 5 working days",
+      "\uF0DC Prepared the audit file for the external auditors",
+      "Growth Path: Credit Analyst",
+      "\uF0DC Reviewed loan applications from small businesses",
+      "ACHIEVEMENTS",
+      "\uF0DC Won the team award for the fastest close in 2022",
+      "CAREER CONTOUR",
+      "BEISPIEL BANK AG",
+      "MUSTER & PARTNER",
+    ].join("\n");
+    const role = { location: null, descriptor: null, volunteering: false, startMonth: null, endYear: null, endMonth: null, skills: [] };
+    const provider = new MockProvider({
+      reply: () => ({
+        ...answer,
+        basics: { ...answer.basics, name: "Erika Mustermann", headline: null, email: null, phone: null, dob: null, city: null, country: null },
+        skills: [],
+        languages: [],
+        experience: [
+          {
+            ...role,
+            role: "Senior Accountant",
+            company: "Beispiel Bank AG",
+            startYear: 2020,
+            current: true,
+            bullets: [
+              "Accountabilities",
+              "❖ Bank Accounting and Reconciliation",
+              "\uF0DC Reconciled 12 bank accounts every day and cleared\nopen items within the week",
+              "Answered vendor queries within 2 days",
+              "## Month-End Reporting",
+              "- Closed the month within 5 working days",
+            ],
+          },
+          { ...role, role: "Credit Analyst", company: "Muster & Partner", startYear: 2016, endYear: 2019, current: false, bullets: ["\uF0DC Reviewed loan applications from small businesses"] },
+        ],
+        projects: [],
+        education: [],
+        certifications: [],
+        publications: [],
+        references: [],
+        otherSections: [{ title: "ACHIEVEMENTS", items: ["\uF0DC Won the team award for the fastest close in 2022"] }],
+      }),
+    });
+    const { data } = await extractProfile(provider, { resume, today: new Date("2026-12-09") }, options);
+    expect(data.experience.map((entry) => entry.bullets)).toEqual([
+      "## Bank Accounting and Reconciliation\nReconciled 12 bank accounts every day and cleared open items within the week\nAnswered vendor queries within 2 days\n## Month-End Reporting\nClosed the month within 5 working days",
+      "Reviewed loan applications from small businesses",
+    ]);
+    // The model put the spelling right: that isn't the file's wording, so it's marked.
+    expect(data.experience[0].changedLines).toEqual([2]);
+    expect(data.experience[1].changedLines).toEqual([]);
+    expect(data.sections).toEqual([{ title: "Achievements", items: ["Won the team award for the fastest close in 2022"], unverified: [] }]);
+    // The point the model skipped, and the one it rewrote, are named.
+    expect(data.leftOut.filter((note) => note.startsWith("Not imported"))).toEqual([
+      "Not imported: “Answered vendor queires within 2 days”",
+      "Not imported: “Prepared the audit file for the external auditors”",
+    ]);
+    expect(provider.calls[0].system).toMatch(/word for word/);
+  });
+
+  it("reads a resume whose ordinary bullet is ◆ as points, not as sub-headings, and merges two lists under one title", async () => {
+    const resume = "Erika Mustermann\nAccountant, Beispiel GmbH\n◆ Reconciled 12 bank accounts every day\n◆ Closed the month within 5 working days\n◆ Prepared the audit file for the auditors\nSAP PROJECTS\n- Moved the ledger to the new system\nSap Projects\n- Trained two colleagues on the tool";
+    const provider = new MockProvider({
+      reply: () => ({
+        ...answer,
+        basics: { ...answer.basics, name: "Erika Mustermann", headline: null, email: null, phone: null, dob: null, city: null, country: null },
+        skills: [],
+        languages: [],
+        experience: [
+          {
+            role: "Accountant",
+            company: "Beispiel GmbH",
+            location: null,
+            descriptor: null,
+            volunteering: false,
+            startYear: null,
+            startMonth: null,
+            endYear: null,
+            endMonth: null,
+            current: false,
+            bullets: ["◆ Reconciled 12 bank accounts every day", "◆ Closed the month within 5 working days"],
+            skills: [],
+          },
+        ],
+        projects: [],
+        education: [],
+        certifications: [],
+        publications: [],
+        references: [],
+        otherSections: [
+          { title: "SAP PROJECTS", items: ["- Moved the ledger to the new system"] },
+          { title: "Sap Projects", items: ["- Trained two colleagues on the tool"] },
+          { title: "PERSONAL DETAILS", items: ["Date of Birth: 12 March 1990"] },
+        ],
+      }),
+    });
+    const { data } = await extractProfile(provider, { resume }, options);
+    expect(data.experience[0].bullets).toBe("Reconciled 12 bank accounts every day\nClosed the month within 5 working days");
+    expect(data.sections).toEqual([{ title: "SAP Projects", items: ["Moved the ledger to the new system", "Trained two colleagues on the tool"], unverified: [] }]);
+    expect(data.leftOut.filter((note) => note.startsWith("Not imported"))).toEqual(["Not imported: “Prepared the audit file for the auditors”"]);
   });
 });

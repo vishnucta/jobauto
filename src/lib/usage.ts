@@ -8,6 +8,9 @@ import { SCORER_USAGE } from "@/lib/scoring/scorers";
 export const USAGE_TASKS = [
   { task: "extract-profile", label: "Importing a profile", hint: "A resume read into your profile" },
   { task: "guess-levels", label: "Guessing levels", hint: "Guess with AI on a profile's levels" },
+  // A resume import's extras (jobauto fork).
+  { task: "fix-spelling", label: "Fixing spelling", hint: "Spelling and grammar fixes on a resume you import, when you ask for them" },
+  { task: "group-points", label: "Suggesting sub-headings", hint: "Sub-headings suggested for a role's points" },
   // One row per scoring model (E25-2).
   ...SCORER_USAGE,
   { task: "extract-posting", label: "Reading postings", hint: "What a posting asks for, when you start an application" },

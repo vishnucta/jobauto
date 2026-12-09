@@ -643,9 +643,17 @@ export const sortEntriesByDate = action(z.object({ profileId, section }), async 
  * with the resume's text.
  */
 export const applyProfileImport = action(
-  z.object({ profileId, jobId: id, mode: z.enum(["merge", "replace"]), levels: levelRangeSchema.optional() }),
-  async ({ profileId, jobId, mode, levels }, { toast }) => {
-    const profile = await applyProfileImportJob(jobId, await ownProfile(profileId), mode);
+  z.object({
+    profileId,
+    jobId: id,
+    mode: z.enum(["merge", "replace"]),
+    levels: levelRangeSchema.optional(),
+    // The review's choices (jobauto fork): spelling fixes to leave out, and the roles whose suggested sub-headings to take.
+    keepOriginal: z.array(z.string().max(60)).max(2000).optional(),
+    acceptGroups: z.array(z.number().int().min(0)).max(200).optional(),
+  }),
+  async ({ profileId, jobId, mode, levels, keepOriginal, acceptGroups }, { toast }) => {
+    const profile = await applyProfileImportJob(jobId, await ownProfile(profileId), mode, { keepOriginal, acceptGroups });
     // The levels confirmed with the reading go to a profile that has none yet (E24-3).
     if (levels && !(await loadProfileLevels(profileId))) await saveProfileLevels(profileId, levels);
     revalidatePath("/", "layout");

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { isAiConfigured } from "@/lib/ai/config";
 import { discardProfileImports, importProfileJob } from "@/lib/jobs/import-profile";
 import { startJob } from "@/lib/jobs/runner";
+import { IMPORT_WORDINGS, type ImportWording } from "@/lib/profile-import";
 import { RESUME_MAX_BYTES, RESUME_MESSAGES, resumeText } from "@/lib/resume-text";
 import { route } from "@/lib/route";
 
@@ -22,6 +23,9 @@ export const POST = route(async (request) => {
   const read = await resumeText(new Uint8Array(await request.arrayBuffer()));
   if (!read.ok) return NextResponse.json({ error: read.error }, { status: 400 });
   await discardProfileImports();
-  const jobId = await startJob(importProfileJob, { resume: read.text }, { key: "profile-import" });
+  // What the user chose on the Import screen (jobauto fork): the resume as it is unless they asked for spelling fixes.
+  const asked = new URL(request.url).searchParams.get("wording");
+  const wording: ImportWording = IMPORT_WORDINGS.find((value) => value === asked) ?? "as-is";
+  const jobId = await startJob(importProfileJob, { resume: read.text, wording }, { key: "profile-import" });
   return NextResponse.json({ jobId });
 });

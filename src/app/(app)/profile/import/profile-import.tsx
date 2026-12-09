@@ -17,7 +17,8 @@ import type { ImportProfileResult } from "@/lib/jobs/import-profile";
 import { messages } from "@/lib/messages";
 import { citationText } from "@/lib/citation";
 import { BASICS_FIELDS, formatDateRange, formatMonthYear, languageLevelLabel, type BasicsField } from "@/lib/profile";
-import { BASICS_LABELS, IMPORT_PROFILE_STEPS, importCounts, type ImportedProfile, type ImportMode } from "@/lib/profile-import";
+import { headingText, isHeadingLine } from "@/lib/point-groups";
+import { BASICS_LABELS, fixKey, IMPORT_PROFILE_STEPS, importCounts, importedProfileSchema, type ImportedProfile, type ImportMode, type ImportWording } from "@/lib/profile-import";
 
 import { JobProgress, jobStep } from "../../new/job-progress";
 import { applyProfileImport, discardProfileImport } from "../actions";
@@ -62,6 +63,16 @@ export function ProfileImport({
   const [applying, setApplying] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [chosenLevels, setLevels] = useState<LevelChoice | null>(null);
+  // Asked before the reading (jobauto fork): may the AI change anything, or is the resume taken as it is?
+  const [wording, setWording] = useState<ImportWording>("as-is");
+  // The review's choices: the spelling fixes to leave out, and the roles whose suggested sub-headings to take.
+  const [keepOriginal, setKeepOriginal] = useState<ReadonlySet<string>>(new Set());
+  const [acceptGroups, setAcceptGroups] = useState<ReadonlySet<number>>(new Set());
+  const toggled = <T,>(set: ReadonlySet<T>, value: T) => {
+    const next = new Set(set);
+    if (!next.delete(value)) next.add(value);
+    return next;
+  };
   const job = useJob<ImportProfileResult>(jobId, revision);
   // The reading's guess fills the picker (E24-3) until the user changes it.
   const guessed = job?.status === "DONE" ? job.result?.profile.levels : null;
@@ -81,6 +92,9 @@ export function ProfileImport({
 
   const follow = (id: string | null) => {
     setJobId(id);
+    // Another reading starts with no choices made.
+    setKeepOriginal(new Set());
+    setAcceptGroups(new Set());
     const here = inGuide ? "/welcome?step=profile" : `/profile/import?profile=${profileId}`;
     router.replace(id ? `${here}&job=${id}` : here);
   };
@@ -95,7 +109,7 @@ export function ProfileImport({
     if (!file) return toast("Choose your resume file first.");
     setUploading(true);
     try {
-      const response = await fetch("/api/profile/import", {
+      const response = await fetch(`/api/profile/import?wording=${wording}`, {
         method: "POST",
         body: file,
         headers: { "content-type": file.type || "application/octet-stream" },
@@ -115,7 +129,9 @@ export function ProfileImport({
     const range = levelRange(levels.from, levels.to);
     if (needsLevels && !range) return void toast("Choose the levels this profile is for.");
     setApplying(true);
-    const result = toastResult(await applyProfileImport({ profileId, jobId, mode, ...(needsLevels && range ? { levels: range } : {}) }));
+    const result = toastResult(
+      await applyProfileImport({ profileId, jobId, mode, keepOriginal: [...keepOriginal], acceptGroups: [...acceptGroups], ...(needsLevels && range ? { levels: range } : {}) }),
+    );
     setApplying(false);
     if (result.ok) router.push(inGuide ? "/welcome?step=done" : `/profile?profile=${profileId}`);
   }
@@ -163,6 +179,23 @@ export function ProfileImport({
                 className="text-sm file:mr-3 file:rounded-control file:border file:border-line-control file:bg-input file:px-3 file:py-2 file:text-sm file:text-ink hover:file:border-line-strong"
               />
             </div>
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-2 text-label text-muted">May the AI change anything in it?</legend>
+              {(
+                [
+                  ["as-is", "Import as it is", "Every heading and point exactly as in your file, spelling included."],
+                  ["fix-spelling", "Let AI fix spelling and grammar", "Same sentences, headings and facts. You'll see every change next to your original and can keep either."],
+                ] as const
+              ).map(([value, label, hint]) => (
+                <label key={value} className="flex cursor-pointer items-start gap-3 rounded-card border border-line-field bg-input px-4 py-3 text-sm has-checked:border-line-strong">
+                  <input type="radio" name="wording" value={value} checked={wording === value} onChange={() => setWording(value)} className="mt-1" />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-medium text-ink">{label}</span>
+                    <span className="text-meta text-muted">{hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
             <Button aria-disabled={!aiReady || !file || uploading || undefined} onClick={() => void (aiReady && !uploading ? read() : undefined)}>
               {uploading ? "Sending…" : "Read my resume →"}
             </Button>
@@ -183,7 +216,13 @@ export function ProfileImport({
 
         {phase === "preview" && job?.result && (
           <>
-            <Preview profile={job.result.profile} />
+            <Preview
+              profile={readProfile(job.result.profile)}
+              keepOriginal={keepOriginal}
+              onKeepOriginal={(key) => setKeepOriginal((set) => toggled(set, key))}
+              acceptGroups={acceptGroups}
+              onAcceptGroups={(entry) => setAcceptGroups((set) => toggled(set, entry))}
+            />
             {needsLevels && (
               <Card className="flex flex-col gap-3">
                 <h3 className="text-[15px] font-medium">The levels this profile is for</h3>
@@ -226,10 +265,33 @@ export function ProfileImport({
   );
 }
 
+/** A reading as this version shows it: one made before points had fixes, sub-headings and sections gets them empty. */
+const readProfile = (profile: ImportedProfile): ImportedProfile => {
+  const parsed = importedProfileSchema.safeParse(profile);
+  return parsed.success ? parsed.data : profile;
+};
+
 /** Everything read from the resume, with what couldn't be found in it marked. */
-function Preview({ profile }: { profile: ImportedProfile }) {
+function Preview({
+  profile,
+  keepOriginal,
+  onKeepOriginal,
+  acceptGroups,
+  onAcceptGroups,
+}: {
+  profile: ImportedProfile;
+  /** The spelling fixes the user doesn't want, by key. */
+  keepOriginal: ReadonlySet<string>;
+  onKeepOriginal: (key: string) => void;
+  /** The roles, by number, whose suggested sub-headings the user takes. */
+  acceptGroups: ReadonlySet<number>;
+  onAcceptGroups: (entry: number) => void;
+}) {
   // In the order of the Basics form, whatever order the model answered in.
   const basics = BASICS_FIELDS.flatMap((field): [BasicsField, string][] => (profile.basics[field] ? [[field, profile.basics[field]]] : []));
+  const fixes = (profile.summaryFix ? 1 : 0) + [...profile.experience, ...profile.projects].reduce((count, entry) => count + entry.fixes.length, 0);
+  const changed = [...profile.experience, ...profile.projects].reduce((count, entry) => count + entry.changedLines.length, 0);
+  const suggestions = profile.experience.filter((entry) => entry.groups.length > 0).length;
   return (
     <Card className="flex flex-col gap-7">
       <div className="flex flex-col gap-1">
@@ -238,11 +300,24 @@ function Preview({ profile }: { profile: ImportedProfile }) {
           Here&apos;s what your resume says
         </h2>
         <p className="text-meta text-muted">{importCounts(profile)}. Anything marked “check” isn&apos;t in the file word for word.</p>
+        <p className="text-meta text-muted">
+          {profile.wording === "fix-spelling"
+            ? fixes > 0
+              ? `${fixes} spelling ${fixes === 1 ? "fix" : "fixes"} to look at: each is shown under your original, and you can keep your original.`
+              : profile.leftOut.some((note) => note.startsWith("Spelling wasn't checked"))
+                ? "You asked for spelling fixes, but the AI model didn't answer: everything is as your file has it."
+                : profile.leftOut.some((note) => note.startsWith("Kept as written"))
+                  ? "You asked for spelling fixes: none is offered, since what the AI proposed changed more than spelling."
+                  : "You asked for spelling fixes: nothing needed one."
+            : "Imported as it is: every point is copied from your file, spelling included."}
+          {changed > 0 && ` ${changed} ${changed === 1 ? "point isn't" : "points aren't"} in the file word for word: look for “check”.`}
+          {suggestions > 0 && ` ${suggestions} ${suggestions === 1 ? "role has" : "roles have"} suggested sub-headings you can take.`}
+        </p>
       </div>
 
       {profile.leftOut.length > 0 && (
         <Section title="Left out">
-          <p className="text-meta text-muted">The AI gave these, but the file doesn&apos;t say them, so they aren&apos;t kept:</p>
+          <p className="text-meta text-muted">Worth a look before you go on: what the AI gave that the file doesn&apos;t say (not kept), and points of your file that weren&apos;t imported.</p>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
             {profile.leftOut.map((note) => (
               <li key={note}>{note}</li>
@@ -257,7 +332,13 @@ function Preview({ profile }: { profile: ImportedProfile }) {
             {basics.map(([field, value]) => (
               <div key={field} className="contents">
                 <dt className="text-muted">{BASICS_LABELS[field]}</dt>
-                <dd className="whitespace-pre-line">{value}</dd>
+                <dd className="whitespace-pre-line">
+                  {field === "summary" && profile.summaryFix ? (
+                    <Fix original={value} fixed={profile.summaryFix} kept={keepOriginal.has("summary")} onToggle={() => onKeepOriginal("summary")} />
+                  ) : (
+                    value
+                  )}
+                </dd>
               </div>
             ))}
           </dl>
@@ -305,13 +386,13 @@ function Preview({ profile }: { profile: ImportedProfile }) {
               unverified={entry.unverified}
             >
               {entry.descriptor && <p className="text-muted italic">{entry.descriptor}</p>}
-              {entry.bullets && (
-                <ul className="list-disc pl-5">
-                  {entry.bullets.split("\n").map((line, lineIndex) => (
-                    <li key={lineIndex}>{line}</li>
-                  ))}
-                </ul>
-              )}
+              <Points
+                entry={entry}
+                keptFix={(line) => keepOriginal.has(fixKey("experience", index, line))}
+                onKeepFix={(line) => onKeepOriginal(fixKey("experience", index, line))}
+                grouped={acceptGroups.has(index)}
+                onGrouped={() => onAcceptGroups(index)}
+              />
               {entry.skills.length > 0 && <p className="text-muted">Skills: {entry.skills.join(" · ")}</p>}
             </Entry>
           ))}
@@ -327,13 +408,11 @@ function Preview({ profile }: { profile: ImportedProfile }) {
               meta={[entry.link, formatDateRange(entry)].filter(Boolean).join(" · ")}
               unverified={entry.unverified}
             >
-              {entry.bullets && (
-                <ul className="list-disc pl-5">
-                  {entry.bullets.split("\n").map((line, lineIndex) => (
-                    <li key={lineIndex}>{line}</li>
-                  ))}
-                </ul>
-              )}
+              <Points
+                entry={entry}
+                keptFix={(line) => keepOriginal.has(fixKey("project", index, line))}
+                onKeepFix={(line) => onKeepOriginal(fixKey("project", index, line))}
+              />
               {entry.skills.length > 0 && <p className="text-muted">Skills: {entry.skills.join(" · ")}</p>}
             </Entry>
           ))}
@@ -378,6 +457,25 @@ function Preview({ profile }: { profile: ImportedProfile }) {
         </Section>
       )}
 
+      {profile.sections.map((section, sectionIndex) => (
+        <Section key={sectionIndex} title={section.title}>
+          <p className="text-meta text-muted">A section of your own in the profile, a line per item.</p>
+          <ul className="list-disc pl-5 text-sm">
+            {section.items.map((item, index) => (
+              <li key={index}>
+                {item}
+                {section.unverified.length > 0 && !section.unverified.every((words) => !item.startsWith(words.replace(/…$/, ""))) && (
+                  <>
+                    {" "}
+                    <Check>not in the file word for word</Check>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ))}
+
       {profile.references.length > 0 && (
         <Section title="References">
           {profile.references.map((entry, index) => (
@@ -391,6 +489,98 @@ function Preview({ profile }: { profile: ImportedProfile }) {
         </Section>
       )}
     </Card>
+  );
+}
+
+type ReadPoints = Pick<ImportedProfile["experience"][number], "bullets" | "changedLines" | "fixes" | "groups">;
+
+/**
+ * A role's or project's points as they were read (jobauto fork): sub-headings in bold, a point that isn't in the
+ * file word for word marked “check”, each spelling fix under its original with a switch to keep the original, and,
+ * for a role without sub-headings, the suggested ones to take or leave.
+ */
+function Points({
+  entry,
+  keptFix,
+  onKeepFix,
+  grouped = false,
+  onGrouped,
+}: {
+  entry: ReadPoints;
+  keptFix: (line: number) => boolean;
+  onKeepFix: (line: number) => void;
+  grouped?: boolean;
+  onGrouped?: () => void;
+}) {
+  if (!entry.bullets) return null;
+  const lines = entry.bullets.split("\n");
+  const point = (line: number) => {
+    const fix = entry.fixes.find((item) => item.line === line);
+    return (
+      <li key={line}>
+        {fix ? <Fix original={lines[line]} fixed={fix.fixed} kept={keptFix(line)} onToggle={() => onKeepFix(line)} /> : lines[line]}
+        {entry.changedLines.includes(line) && (
+          <>
+            {" "}
+            <Check>not in the file word for word</Check>
+          </>
+        )}
+      </li>
+    );
+  };
+  // The points in runs, each under the sub-heading before it.
+  const runs: { heading: string | null; lines: number[] }[] = [];
+  lines.forEach((text, line) => {
+    if (isHeadingLine(text)) runs.push({ heading: headingText(text), lines: [] });
+    else if (text.trim()) (runs.at(-1) ?? runs[runs.push({ heading: null, lines: [] }) - 1]).lines.push(line);
+  });
+  const shown = grouped && entry.groups.length > 0 ? entry.groups.map((group) => ({ heading: group.heading, lines: group.lines })) : runs;
+  return (
+    <>
+      {shown.map((run, index) => (
+        <div key={index} className="flex flex-col gap-1">
+          {run.heading && (
+            <p className="font-medium">
+              {run.heading}
+              {grouped && <span className="ml-2 rounded-full bg-hover px-2 py-0.5 text-xs font-normal text-muted">suggested by AI</span>}
+            </p>
+          )}
+          {run.lines.length > 0 && <ul className="list-disc pl-5">{run.lines.map(point)}</ul>}
+        </div>
+      ))}
+      {entry.groups.length > 0 && onGrouped && (
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-card border border-line-field bg-input px-3 py-2.5">
+          <input type="checkbox" checked={grouped} onChange={onGrouped} className="mt-0.5" />
+          <span className="flex flex-col gap-0.5">
+            <span className="font-medium text-ink">Use the suggested sub-headings</span>
+            <span className="text-meta text-muted">
+              Your file has none for this role. The AI suggests: {entry.groups.map((group) => group.heading).join(" · ")}. It only sorts your points under them; every point keeps
+              its words.
+            </span>
+          </span>
+        </label>
+      )}
+    </>
+  );
+}
+
+/** A spelling fix under its original, and a switch to keep the original instead. */
+function Fix({ original, fixed, kept, onToggle }: { original: string; fixed: string; kept: boolean; onToggle: () => void }) {
+  return (
+    <span className="flex flex-col gap-1">
+      <span className={kept ? undefined : "text-muted line-through"}>
+        <span className="sr-only">Your original: </span>
+        {original}
+      </span>
+      <span className={kept ? "text-muted line-through" : undefined}>
+        <span className="sr-only">With the spelling fixed: </span>
+        {fixed}
+      </span>
+      <label className="flex w-fit cursor-pointer items-center gap-2 text-meta text-muted">
+        <input type="checkbox" checked={kept} onChange={onToggle} />
+        Keep my original
+      </label>
+    </span>
   );
 }
 

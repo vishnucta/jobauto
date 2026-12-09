@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
-import { citationText } from "@/lib/citation";
+import { citationText, escapeMarks } from "@/lib/citation";
 import { ADDRESS_FIELDS, addressFromLegacy, isOwnBasic, LEGACY_ADDRESS_KEY, sameName } from "@/lib/profile";
 import type { ImportedProfile, ImportMode } from "@/lib/profile-import";
 import { loadProfileSettings, saveProfileSettings } from "@/lib/profiles";
@@ -121,6 +121,22 @@ export async function applyImportedProfile(db: PrismaClient, profileId: string, 
         if (match) await tx.reference.update({ where: { id: match.id }, data: filled(fields) });
         else await tx.reference.create({ data: { ...fields, profileId, sort: referenceSort++ } });
       }
+
+      // Other titled lists, such as Achievements (jobauto fork): a section of the profile's own each, a line per
+      // item. Sections the user made stay whatever the mode, so one with the same title only gains the items it lacks.
+      const sections = await tx.customSection.findMany({ ...own, include: { items: { select: { title: true, sort: true } } } });
+      for (const section of profile.sections ?? []) {
+        const match = sections.find((known) => sameName(known.title, section.title));
+        const target = match ?? (await tx.customSection.create({ data: { profileId, title: section.title, format: "LINES" }, include: { items: { select: { title: true, sort: true } } } }));
+        let sort = Math.max(-1, ...target.items.map((item) => item.sort)) + 1;
+        const has = target.items.map((item) => citationText(item.title));
+        for (const item of section.items) {
+          if (has.some((known) => sameName(known, item))) continue;
+          has.push(item);
+          // Word for word: its asterisks stay asterisks, not formatting.
+          await tx.customItem.create({ data: { sectionId: target.id, title: escapeMarks(item), sort: sort++ } });
+        }
+      }
     },
     { timeout: 30_000, maxWait: 10_000 },
   );
@@ -162,10 +178,16 @@ async function sorter(tx: Tx, profileId: string, section: "experience" | "projec
 }
 
 /** An entry without the preview's "not in the file" marks. */
-function withoutFlags<T extends { unverified: string[] }>(entry: T): Omit<T, "unverified"> {
-  const copy: Partial<T> = { ...entry };
+type ReviewNotes = "unverified" | "changedLines" | "fixes" | "groups";
+
+/** An entry without what only the review needs: what to check, the spelling fixes and the suggested sub-headings. */
+function withoutFlags<T extends { unverified: string[] }>(entry: T): Omit<T, ReviewNotes> {
+  const copy: Partial<T> & Partial<Record<ReviewNotes, unknown>> = { ...entry };
   delete copy.unverified;
-  return copy as Omit<T, "unverified">;
+  delete copy.changedLines;
+  delete copy.fixes;
+  delete copy.groups;
+  return copy as Omit<T, ReviewNotes>;
 }
 
 /** The fields the file says something about: empty text and missing dates keep what's there. */

@@ -6,7 +6,8 @@ import { z } from "zod";
 import { action, ActionError } from "@/lib/action";
 import { AiError, getAiProvider } from "@/lib/ai";
 import { isAiUsable } from "@/lib/ai/config";
-import { guessLevels } from "@/lib/ai/tasks";
+import { groupPoints, guessLevels } from "@/lib/ai/tasks";
+import { hasHeadings, headingLine } from "@/lib/point-groups";
 import { loadTaskOptions } from "@/lib/ai/task-options";
 import { loadProfile } from "@/lib/profile-data";
 import { levelRangeSchema } from "@/lib/profile-levels";
@@ -93,6 +94,26 @@ export const guessProfileLevels = action(z.object({ profileId: id }), async ({ p
     await saveProfileLevels(profileId, data);
     refresh();
     return data;
+  } catch (error) {
+    if (error instanceof AiError) throw new ActionError(error.message);
+    throw error;
+  }
+});
+
+/**
+ * "Suggest sub-headings" on a role (jobauto fork): the role's points as the editor has them, sorted under two to
+ * five sub-headings. Nothing is saved: the editor shows the suggestion and saves it if the user takes it. The
+ * points come back word for word, since the model only says which goes where.
+ */
+export const suggestSubHeadings = action(z.object({ role: z.string().max(300), bullets: z.string().max(20_000) }), async ({ role, bullets }) => {
+  if (!(await isAiUsable())) throw new ActionError("Set up an AI model in Settings → AI provider first, or add sub-headings yourself: start a line with ## .");
+  const lines = bullets.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 4 || hasHeadings(lines)) throw new ActionError("Sub-headings are suggested for a role with four points or more and none yet.");
+  try {
+    const [provider, options] = await Promise.all([getAiProvider(), loadTaskOptions()]);
+    const { data } = await groupPoints(provider, { role, lines }, options);
+    if (!data) throw new ActionError("The AI didn't come up with sub-headings that fit every point. Try again, or add them yourself: start a line with ## .");
+    return { bullets: data.flatMap((group) => [headingLine(group.heading), ...group.lines.map((line) => lines[line])]).join("\n") };
   } catch (error) {
     if (error instanceof AiError) throw new ActionError(error.message);
     throw error;

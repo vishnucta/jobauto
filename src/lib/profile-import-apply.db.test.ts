@@ -2,7 +2,7 @@ import { loadProfileSettings, saveProfileSettings } from "@/lib/profiles";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LanguageLevel } from "@/generated/prisma/enums";
-import type { ImportedProfile } from "@/lib/profile-import";
+import { importedProfileSchema, type ImportedProfile } from "@/lib/profile-import";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { applyImportedProfile } from "./profile-import-apply";
@@ -19,7 +19,7 @@ beforeEach(() => resetDatabase(prisma()));
 afterAll(() => prisma().$disconnect());
 
 const noDates = { startYear: null, startMonth: null, endYear: null, endMonth: null, current: false };
-const imported: ImportedProfile = {
+const imported: ImportedProfile = importedProfileSchema.parse({
   leftOut: [],
   levels: null,
   basics: { name: "John Doe", city: "Utrecht" },
@@ -49,7 +49,7 @@ const imported: ImportedProfile = {
     { citation: "Doe, J. (2025). A new one.", link: "", unverified: [] },
   ],
   references: [{ name: "Jane Doe", relation: "Manager", company: "", email: "jane.doe@example.com", phone: "", unverified: [] }],
-};
+});
 
 /** A profile with a name, email, two skills, Dutch at C1, the Fieldnote role and a reference. */
 async function existingProfile() {
@@ -165,5 +165,19 @@ describe("sections the user made (#298)", () => {
     await applyImportedProfile(prisma(), TEST_PROFILE_ID, { basics: {}, skills: [], languages: [], experience: [], projects: [], education: [], certifications: [], publications: [], references: [] } as never, "replace");
     expect(await prisma().experience.count()).toBe(0);
     expect(await prisma().customItem.count()).toBe(1);
+  });
+  it("keeps other titled lists, such as Achievements, as a section of the profile's own, once (jobauto fork)", async () => {
+    const withSections = { ...imported, sections: [{ title: "Achievements", items: ["Won the team award in 2022", "Cut the close to *5* days"], unverified: [] }] };
+    await applyImportedProfile(prisma(), TEST_PROFILE_ID, withSections, "replace");
+    await applyImportedProfile(prisma(), TEST_PROFILE_ID, { ...withSections, sections: [{ title: "achievements", items: ["Won the team award in 2022", "Trained two colleagues"], unverified: [] }] }, "merge");
+    const sections = await prisma().customSection.findMany({ where: { profileId: TEST_PROFILE_ID }, include: { items: { orderBy: { sort: "asc" } } } });
+    expect(sections.map((section) => [section.title, section.format])).toEqual([["Achievements", "LINES"]]);
+    expect(sections[0].items.map((item) => item.title)).toEqual(["Won the team award in 2022", "Cut the close to \\*5\\* days", "Trained two colleagues"]);
+  });
+
+  it("stores sub-headings as lines among a role's points (jobauto fork)", async () => {
+    const withHeadings = { ...imported, experience: [{ ...imported.experience[0], bullets: "## Payouts\nLed the payout redesign\n## Team\nHired two designers" }] };
+    await applyImportedProfile(prisma(), TEST_PROFILE_ID, withHeadings, "replace");
+    expect((await prisma().experience.findFirstOrThrow({ where: { profileId: TEST_PROFILE_ID } })).bullets).toBe("## Payouts\nLed the payout redesign\n## Team\nHired two designers");
   });
 });

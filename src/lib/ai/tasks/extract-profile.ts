@@ -4,12 +4,13 @@ import { LanguageLevel } from "@/generated/prisma/enums";
 import { citationExcerpt, escapeMarks, publicationLink } from "@/lib/citation";
 import { isCountryName } from "@/lib/country-names";
 import { BASICS_FIELDS, sameName, type BasicsField } from "@/lib/profile";
+import { headingLine, headingText, isHeadingLine, pointText } from "@/lib/point-groups";
 import { BASICS_LABELS, importedProfileSchema, type ImportedProfile } from "@/lib/profile-import";
 
 import { system, type Task } from "./prompt-parts";
 import { levelRange } from "@/lib/profile-levels";
 
-const EXTRACT_PROFILE_VERSION = "extract-profile@7";
+const EXTRACT_PROFILE_VERSION = "extract-profile@8";
 
 // What the model returns; code checks every part of it (E4-10).
 const text = z.string().nullable();
@@ -57,6 +58,9 @@ const answerSchema = z.object({
   ),
   publications: z.array(z.object({ citation: z.string(), link: text })),
   references: z.array(z.object({ name: z.string(), relation: text, company: text, email: text, phone: text })),
+  /** Other titled lists, such as Achievements (jobauto fork). */
+  // Nullable as well as optional: a model that leaves it out still answers, and strict JSON schemas refuse a field that's only optional.
+  otherSections: z.array(z.object({ title: z.string(), items: z.array(z.string()) })).nullable().optional(),
   /** The levels the resume points to (E24-3), the one thing judged rather than copied; null when it has no roles to judge from. */
   levels: z.object({ from: z.string(), to: z.string() }).nullable(),
 });
@@ -67,12 +71,14 @@ Take everything only from the resume: never add, guess or improve facts. Use nul
 - basics: name; headline (their current title or one-line description); email; phone; dob (date of birth as YYYY-MM-DD, only if the resume gives the full date); website; their postal address in parts, each only if the resume gives it: street (the street's name, without the number), houseNumber, postalCode, city (where they live); country; linkedin (the URL or handle); summary (their profile or summary paragraph, in their words).
 - skills: skills, tools and methods the resume lists or clearly names, each short ("Figma", "Design systems", "User research"), once each.
 - languages: spoken languages with a level: NATIVE, or the CEFR level C2, C1, B2, B1, A2 or A1 ("fluent" is C1, "business" B2, "basic" A2). Use null when no level is given.
-- experience: every role, most recent first. startYear and endYear as four-digit years, startMonth and endMonth as 1–12 (null when only a year is given); current is true when the role hasn't ended ("present", "today"). descriptor: a line under the role's title that describes the company or the role rather than what they did ("Series B fintech, 40 people"), word for word, if there is one. volunteering: true for unpaid volunteer work, such as an entry under a volunteering heading, false for a job. bullets: what they did, one item per point, in the resume's words. skills: the skills from your skills list this role mentions.
+- experience: every role, most recent first. startYear and endYear as four-digit years, startMonth and endMonth as 1–12 (null when only a year is given); current is true when the role hasn't ended ("present", "today"). descriptor: a line under the role's title that describes the company or the role rather than what they did ("Series B fintech, 40 people"), word for word, if there is one. volunteering: true for unpaid volunteer work, such as an entry under a volunteering heading, false for a job. bullets: what they did, one item per point, copied word for word: every point the resume gives, none left out, none merged, split, shortened, reworded or corrected, spelling mistakes included. A point that runs over several lines is one item. When the resume groups a role's points under sub-headings ("Bank Accounting and Reconciliation", often after a mark such as ❖), give each sub-heading as an item of its own that starts with "## ", in its place before its points. Leave out labels that only announce the points ("Accountabilities", "Responsibilities", "Growth Path"). skills: the skills from your skills list this role mentions.
+- A list that only names the employers with their dates ("Experience with Northwind (2019 – 2022)") is an overview, not roles: use it for a role's company and dates, and don't make roles from it. Text taken from a PDF can be out of order: headings and employer names may come after the text they belong to, often at the end of a page. Match each role to its employer by the order of both and by the dates, and give a role without dates of its own its employer's dates from the overview.
 - projects: every project the resume lists apart from its roles (side, open-source, course or thesis projects), most recent first, with its link if given, the same dates, bullets as for roles, and the skills from your skills list it mentions. A project described inside a role stays in that role's bullets.
 - education: every degree or course, with the same dates, and notes (grade, focus, thesis) if given.
 - certifications: every certificate, certification or licence, most recent first, with who issued it (issuer), the year and month it was obtained, expiryYear and expiryMonth only if the resume says when it runs out, its credentialId and its link (where to verify it) if given.
 - publications: every paper, article, book or chapter the resume lists as the candidate's publications, in its order. citation: the whole entry exactly as the resume writes it, word for word, without its link; link: its DOI or web address if given.
 - references: only people the resume names as references, with how they know the candidate (relation), their company, email and phone.
+- otherSections: any other titled list that fits none of the above, such as Achievements or Awards: its title as the resume writes it, and its items word for word, one per point. Nothing that is already in another part of your answer.
 - levels: the one thing you judge rather than copy. The lowest and highest of five job levels the candidate would apply for now, from their roles' titles, scope and years: intern (an internship), junior (entry level), mid (mid level), senior, lead (lead, head of, manager or director). A range usually spans one or two steps. Null when the resume has no roles to judge from.
 Keep the resume's language; don't translate.`;
 
@@ -180,7 +186,7 @@ function checkedProfile(answer: z.infer<typeof answerSchema>, resume: string, to
       location: clean(entry.location),
       descriptor: clean(entry.descriptor),
       volunteering: entry.volunteering,
-      bullets: entry.bullets.map((line) => line.replace(/^[-•*·▪]\s*/, "").trim()).filter(Boolean).join("\n"),
+      ...checkedPoints(entry.bullets, inResume),
       skills: [...new Set(entry.skills.flatMap((name) => addSkill(name) ?? []))],
       ...span(entry, `Role “${clean(entry.role) || clean(entry.company)}”`),
       unverified: missing(clean(entry.role), clean(entry.company)),
@@ -191,14 +197,38 @@ function checkedProfile(answer: z.infer<typeof answerSchema>, resume: string, to
     .map((entry) => ({
       name: clean(entry.name),
       link: clean(entry.link),
-      bullets: entry.bullets.map((line) => line.replace(/^[-•*·▪]\s*/, "").trim()).filter(Boolean).join("\n"),
+      ...checkedPoints(entry.bullets, inResume),
       skills: [...new Set(entry.skills.flatMap((name) => addSkill(name) ?? []))],
       ...span(entry, `Project “${clean(entry.name)}”`),
       unverified: missing(clean(entry.name)),
     }));
 
+  // Achievements and the like: a section of the profile's own each, an item per line. One with a built-in section's name is left to that section.
+  const BUILT_IN = /^(experience|work experience|professional experience|education|academic credentials|skills|languages|certifications?|publications|references|projects|summary|profile|executive summary|career contour|personal details|personal information|personal profile|personal data|declaration|persönliche daten|contact|contact details)$/i;
+  const sections = (answer.otherSections ?? [])
+    .map((section) => ({ title: headingCase(clean(section.title).replace(/[:：]\s*$/, "").slice(0, 80)), items: pointLines(section.items).filter((line) => !isHeadingLine(line)) }))
+    .filter((section) => section.title && section.items.length > 0 && !BUILT_IN.test(section.title))
+    // Two lists under one title are one section.
+    .reduce<{ title: string; items: string[] }[]>((merged, section) => {
+      const same = merged.find((known) => known.title.toLowerCase() === section.title.toLowerCase());
+      if (same) same.items.push(...section.items.filter((item) => !same.items.includes(item)));
+      else merged.push({ title: section.title, items: [...section.items] });
+      return merged;
+    }, [])
+    .map((section) => ({ ...section, unverified: section.items.filter((item) => !inResume(item)).map((item) => excerpt(item)) }));
+
+  const read = {
+    basics,
+    experience,
+    projects,
+    sections,
+  };
+  // A point the file marks with a bullet that reached no part of the profile is said, so nothing goes missing unseen.
+  leftOut.push(...missedPoints(resume, read, answer).map((line) => `Not imported: “${excerpt(line, 12)}”`));
+
   return importedProfileSchema.parse({
     basics,
+    sections,
     skills: skillNames.map((name) => ({ name, found: inResume(name) })),
     languages: answer.languages
       .filter((language) => clean(language.name))
@@ -257,6 +287,81 @@ function checkedProfile(answer: z.infer<typeof answerSchema>, resume: string, to
     leftOut: [...new Set(leftOut)],
     // Shown for confirmation, and taken only by a profile without levels (E24-3).
     levels: answer.levels ? levelRange(answer.levels.from, answer.levels.to) : null,
+  });
+}
+
+/** The marks a resume puts before a point: a dash or star with a space after it, a bullet of any shape, or a symbol font's private character. */
+const BULLET_MARK = /^\s*(?:(?:[-–*]\s+)|(?:[•·▪▫●○◦‣⁃■□▶►➢➤➲➔➜✓✔⮚\uE000-\uF8FF]\s*))+/u;
+/** The marks before a sub-heading among a role's points. */
+const HEADING_MARK = /^\s*(?:##\s+|[❖◆◈✦❑]\s*)/u;
+/** Words that only announce a role's points. */
+const POINTS_LABEL = /^(accountabilities|responsibilities|key responsibilities|growth path)\s*[:：]?$/i;
+
+/**
+ * A role's points as lines, as the resume has them: a point that came over several lines is one line, the marks
+ * before it are gone, and a sub-heading is a line that starts with "## " (src/lib/point-groups.ts).
+ */
+function pointLines(items: readonly string[]): string[] {
+  const lines = items.flatMap((item) => {
+    const line = item.replace(/\s*\n\s*/g, " ").trim();
+    if (HEADING_MARK.test(line)) {
+      const heading = line.replace(HEADING_MARK, "").replace(BULLET_MARK, "").trim();
+      return heading && !POINTS_LABEL.test(heading) ? [headingLine(heading)] : [];
+    }
+    const point = line.replace(BULLET_MARK, "").trim();
+    return point && !POINTS_LABEL.test(point) ? [point] : [];
+  });
+  // A sub-heading has points under it. One with none (a resume whose ordinary bullet is ❖ or ◆ gives nothing but
+  // "headings") is a point after all.
+  return lines.map((line, index) => (isHeadingLine(line) && (index + 1 >= lines.length || isHeadingLine(lines[index + 1])) ? headingText(line) : line));
+}
+
+/** The points, and which of them the file doesn't have word for word. */
+function checkedPoints(items: readonly string[], inResume: (value: string) => boolean): { bullets: string; changedLines: number[] } {
+  const lines = pointLines(items);
+  return { bullets: lines.join("\n"), changedLines: lines.flatMap((line, index) => (inResume(pointText(line)) ? [] : [index])) };
+}
+
+/** A heading written all in capitals, as a band heading often is, in ordinary capitals: "ACHIEVEMENTS" is "Achievements". */
+const headingCase = (title: string) => (/\p{Ll}/u.test(title)
+    ? title
+    : title
+        .split(/(\s+)/)
+        // A short word in capitals is likely an abbreviation ("SAP", "IT") and stays; "and", "of" and the like go small.
+        .map((word, index) => (/^(and|of|the|in|for|to|und|der|die|das|von)$/i.test(word) && index > 0 ? word.toLowerCase() : word.length <= 3 ? word : word[0] + word.slice(1).toLowerCase()))
+        .join(""));
+
+/** The first words of a long text, for a note. */
+function excerpt(value: string, words = 8): string {
+  const all = value.trim().split(/\s+/);
+  return all.length > words ? `${all.slice(0, words).join(" ")}…` : all.join(" ");
+}
+
+/**
+ * The bulleted lines of the file that the reading left out. A line counts as read when its words are in a role's,
+ * project's or other section's points as they stand, or when most of its words are somewhere in the rest of the
+ * answer, where a line is taken apart (a degree into its name, school and year).
+ */
+function missedPoints(
+  resume: string,
+  read: { basics: Record<string, string | undefined>; experience: { bullets: string }[]; projects: { bullets: string }[]; sections: { items: string[] }[] },
+  answer: z.infer<typeof answerSchema>,
+): string[] {
+  const points = normalized([...read.experience.map((entry) => entry.bullets), ...read.projects.map((entry) => entry.bullets), ...read.sections.flatMap((section) => section.items)].join("\n"));
+  // What the answer says, without its field names.
+  const said = (value: unknown): string[] => (typeof value === "string" ? [value] : typeof value === "number" ? [String(value)] : value && typeof value === "object" ? Object.values(value).flatMap(said) : []);
+  const rest = new Set(normalized(said({ ...answer, experience: answer.experience.map((entry) => ({ ...entry, bullets: [] })), projects: answer.projects.map((entry) => ({ ...entry, bullets: [] })), otherSections: [] }).join(" ")).split(" "));
+  return resume.split("\n").flatMap((raw) => {
+    // A line the file marks: with a bullet, or with a mark that may be a sub-heading's or, in some resumes, a bullet's.
+    const marked = BULLET_MARK.test(raw) || (HEADING_MARK.test(raw) && !/^\s*##/.test(raw));
+    if (!marked) return [];
+    const line = raw.replace(HEADING_MARK, "").replace(BULLET_MARK, "").trim();
+    const words = normalized(line).split(" ").filter(Boolean);
+    // A short line is a label or a fragment, not a point.
+    if (words.length < 4 || points.includes(words.join(" "))) return [];
+    const long = [...new Set(words.filter((word) => word.length >= 4))];
+    const found = long.filter((word) => rest.has(word)).length;
+    return long.length > 0 && found / long.length >= 0.6 ? [] : [line];
   });
 }
 

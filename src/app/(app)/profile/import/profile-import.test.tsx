@@ -6,7 +6,7 @@ import { toast } from "@/components/toast";
 import type { ActionResult } from "@/lib/action";
 import { LanguageLevel } from "@/generated/prisma/enums";
 import { useJob } from "@/hooks/use-job";
-import type { ImportedProfile } from "@/lib/profile-import";
+import { importedProfileSchema, type ImportedProfile } from "@/lib/profile-import";
 
 import { applyProfileImport, discardProfileImport } from "../actions";
 
@@ -31,7 +31,7 @@ vi.mock("@/components/toast", () => {
   };
 });
 
-const profile: ImportedProfile = {
+const profile: ImportedProfile = importedProfileSchema.parse({
   leftOut: [],
   levels: null,
   basics: { name: "John Doe", city: "Utrecht" },
@@ -62,7 +62,7 @@ const profile: ImportedProfile = {
   certifications: [],
   publications: [],
   references: [],
-};
+});
 const done = { id: "job-1", type: "import-profile", status: "DONE", step: null, error: null, result: { profile, readWith: "extract-profile@1" } } as const;
 
 beforeEach(() => {
@@ -88,7 +88,7 @@ describe("ProfileImport (E4-10)", () => {
     const file = new File(["%PDF-"], "resume.pdf", { type: "application/pdf" });
     await user.upload(screen.getByLabelText("Your resume, as PDF, Word (.docx) or Markdown (.md)"), file);
     await user.click(screen.getByRole("button", { name: "Read my resume →" }));
-    expect(fetch).toHaveBeenCalledWith("/api/profile/import", expect.objectContaining({ method: "POST", body: file }));
+    expect(fetch).toHaveBeenCalledWith("/api/profile/import?wording=as-is", expect.objectContaining({ method: "POST", body: file }));
     expect(router.replace).toHaveBeenCalledWith("/profile/import?profile=p1&job=job-1");
     expect(screen.getByRole("heading", { name: "Reading your resume…" })).toBeInTheDocument();
   });
@@ -116,7 +116,7 @@ describe("ProfileImport (E4-10)", () => {
     expect(screen.getByText(/^German/)).toHaveTextContent("(no level given; change it any time)");
 
     await user.click(screen.getByRole("button", { name: "Merge into my profile" }));
-    expect(applyProfileImport).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1", mode: "merge" });
+    expect(applyProfileImport).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1", mode: "merge", keepOriginal: [], acceptGroups: [] });
     expect(router.push).toHaveBeenCalledWith("/profile?profile=p1");
   });
 
@@ -136,6 +136,55 @@ describe("ProfileImport (E4-10)", () => {
     await user.click(screen.getByRole("button", { name: "Replace my profile…" }));
     expect(applyProfileImport).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Replace my profile" }));
-    expect(applyProfileImport).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1", mode: "replace" });
+    expect(applyProfileImport).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1", mode: "replace", keepOriginal: [], acceptGroups: [] });
+  });
+  it("asks whether the AI may fix spelling, and sends the answer with the file (jobauto fork)", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ jobId: "job-2" }))));
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId={null} />);
+    expect(screen.getByRole("radio", { name: /Import as it is/ })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: /Let AI fix spelling and grammar/ }));
+    const file = new File(["x"], "resume.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText("Your resume, as PDF, Word (.docx) or Markdown (.md)"), file);
+    await user.click(screen.getByRole("button", { name: "Read my resume →" }));
+    expect(fetch).toHaveBeenCalledWith("/api/profile/import?wording=fix-spelling", expect.objectContaining({ method: "POST", body: file }));
+  });
+
+  it("shows each spelling fix under the original and suggested sub-headings, and sends what the user chose (jobauto fork)", async () => {
+    const user = userEvent.setup();
+    const read = importedProfileSchema.parse({
+      ...profile,
+      wording: "fix-spelling",
+      experience: [
+        {
+          ...profile.experience[0],
+          unverified: [],
+          bullets: "Answered vendor queires\nReconciled 12 accounts\nClosed the month\nPrepared the audit file",
+          changedLines: [2],
+          fixes: [{ line: 0, fixed: "Answered vendor queries" }],
+          groups: [
+            { heading: "Reconciliation", lines: [1, 2] },
+            { heading: "Audit", lines: [0, 3] },
+          ],
+        },
+      ],
+      sections: [{ title: "Achievements", items: ["Won the team award"], unverified: [] }],
+    });
+    vi.mocked(useJob).mockReturnValue({ ...done, result: { profile: read, readWith: "extract-profile@8" } } as never);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    expect(screen.getByText(/1 spelling fix to look at/)).toBeInTheDocument();
+    expect(screen.getByText("Answered vendor queires")).toBeInTheDocument();
+    expect(screen.getByText("Answered vendor queries")).toBeInTheDocument();
+    expect(screen.getByText("Closed the month").closest("li")).toHaveTextContent("check: not in the file word for word");
+    expect(screen.getByRole("heading", { name: "Achievements" })).toBeInTheDocument();
+    expect(screen.getByText("Won the team award")).toBeInTheDocument();
+    // Not taken until asked for.
+    expect(screen.queryByText("suggested by AI")).toBeNull();
+
+    await user.click(screen.getByRole("checkbox", { name: "Keep my original" }));
+    await user.click(screen.getByRole("checkbox", { name: /Use the suggested sub-headings/ }));
+    expect(screen.getAllByText("suggested by AI")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Merge into my profile" }));
+    expect(applyProfileImport).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1", mode: "merge", keepOriginal: ["experience:0:0"], acceptGroups: [0] });
   });
 });

@@ -23,6 +23,7 @@ import {
 } from "./actions";
 import { GapPrompt, type AskedForState } from "./asked-for";
 import { BulletsField } from "./bullets-field";
+import { SuggestHeadings } from "./suggest-headings";
 import { EntryList } from "./entry-list";
 import { MonthYearField } from "./month-year-field";
 import { useTrackSave } from "@/components/save-tracker";
@@ -100,6 +101,7 @@ function ExperienceForm({
         />
       </div>
       <BulletsField placeholder="One point per line. Rough is fine." value={entry.bullets} onChange={(bullets) => set({ bullets })} />
+      <SuggestHeadings role={[entry.role, entry.company].filter(Boolean).join(", ")} bullets={entry.bullets} onAccept={(bullets) => set({ bullets })} />
     </div>
   );
 }
