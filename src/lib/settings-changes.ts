@@ -4,7 +4,8 @@ import { z } from "zod";
 
 import { AiProvider, Creativity, DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
 import { AiError, createProvider } from "@/lib/ai";
-import { keyEnding, keyStateOf, loadAiConfig, loadAiSettingsView, resolveAiConfig, sameServer } from "@/lib/ai/config";
+import { keyEnding, keyStateOf, loadAiConfig, loadAiSettingsView, loadBackupConfig, resolveAiConfig, sameServer } from "@/lib/ai/config";
+import { apiKeyState } from "@/lib/ai/api-key";
 import type { KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
 import { env } from "@/lib/env";
@@ -101,6 +102,70 @@ export async function testAiProvider(): Promise<{ connected: true; model: string
     logServerError("AI test", new Error(error.detail ?? error.message));
     await saveSettings({ aiTest: { ...tested, ok: false, seconds: null, error: error.message } });
     return { connected: false, message: error.message, at: tested.at };
+  }
+}
+
+// ─── Backup AI provider (jobauto fork, ai/fallback.ts) ───────────────────────
+
+/** The backup's key state and last four characters; never the key. */
+export async function backupKeyView(): Promise<{ keyState: KeyState; keyEnding: string | null }> {
+  const saved = await loadSettings();
+  const backup = { provider: saved.backupProvider, apiKeyEnc: saved.backupApiKeyEnc };
+  return { keyState: backup.provider && backup.apiKeyEnc ? apiKeyState(backup.apiKeyEnc) : "none", keyEnding: keyEnding(backup) };
+}
+
+/** The backup's provider, server address and model; a null provider is no backup. */
+export const backupChoiceSchema = z.object({
+  provider: z.enum(AiProvider).nullable(),
+  baseUrl: z.string().trim().max(500),
+  model: z.string().trim().max(200),
+});
+export type BackupChoice = z.output<typeof backupChoiceSchema>;
+
+/**
+ * Saves the backup, as saveAiChoice saves the provider: its key goes with
+ * another provider or another host. No backup removes all of it, key too.
+ */
+export async function saveBackupChoice({ provider, baseUrl, model }: BackupChoice): Promise<{ keyState: KeyState; keyEnding: string | null; keyRemoved: boolean }> {
+  const current = await loadSettings();
+  if (!provider) {
+    await saveSettings({ backupProvider: null, backupBaseUrl: null, backupModel: null, backupApiKeyEnc: null });
+    return { ...(await backupKeyView()), keyRemoved: false };
+  }
+  const keepsKey = current.backupProvider === provider && sameServer(provider, current.backupBaseUrl, baseUrl);
+  await saveSettings({
+    backupProvider: provider,
+    backupBaseUrl: baseUrl || null,
+    backupModel: model || null,
+    ...(keepsKey ? {} : { backupApiKeyEnc: null }),
+  });
+  return { ...(await backupKeyView()), keyRemoved: current.backupProvider === provider && !keepsKey && current.backupApiKeyEnc !== null };
+}
+
+/** The models the backup's server offers, or why they can't be listed. */
+export async function availableBackupModels(): Promise<{ models: string[]; problem: string | null }> {
+  const config = await loadBackupConfig();
+  if (!config) return { models: [], problem: null };
+  try {
+    return { models: await createProvider(config).listModels(AbortSignal.timeout(15_000)), problem: null };
+  } catch (error) {
+    if (error instanceof AiError) return { models: [], problem: error.message };
+    throw error;
+  }
+}
+
+/** "Test backup": a short prompt to the backup, timed. Not kept: the provider's test is the one the overview shows. */
+export async function testBackupProvider(): Promise<{ connected: true; model: string; seconds: number } | { connected: false; message: string }> {
+  const config = await loadBackupConfig();
+  if (!config) return { connected: false, message: "Choose a backup provider first." };
+  try {
+    const provider = createProvider({ ...config, timeoutMs: Math.min(config.timeoutMs, TEST_TIMEOUT_MS) });
+    const { model, latencyMs } = await provider.test();
+    return { connected: true, model, seconds: Math.round(latencyMs / 100) / 10 };
+  } catch (error) {
+    if (!(error instanceof AiError)) throw error;
+    logServerError("AI backup test", new Error(error.detail ?? error.message));
+    return { connected: false, message: error.message };
   }
 }
 

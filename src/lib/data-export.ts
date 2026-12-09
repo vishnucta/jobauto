@@ -32,7 +32,7 @@ export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
 /** The settings that hold encrypted keys, which only this server can read: never exported as they are. The fork's SerpApi and Jooble keys from before the portals (jobauto fork) too. */
-export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc", "serpapiKeyEnc", "joobleKeyEnc", "portalKeysEnc", ...SCORER_KEY_SETTINGS];
+export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "backupApiKeyEnc", "jsearchKeyEnc", "adzunaKeyEnc", "serpapiKeyEnc", "joobleKeyEnc", "portalKeysEnc", ...SCORER_KEY_SETTINGS];
 /** The settings that belong to this install rather than its data (the update check's, the Google client and the browser's time zone): never exported, and kept by an import. */
 export const INSTALL_SETTINGS: readonly string[] = [
   // Whether this install's setup guide was opened, and where it was left (E21).

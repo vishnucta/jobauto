@@ -178,4 +178,31 @@ export type AiSettingsView = {
   timeoutSeconds: number | null;
   /** DOSSIER_AI_TIMEOUT_SECONDS, if it's set. */
   envTimeoutSeconds: number | null;
+  /** The backup provider (jobauto fork); missing means none. */
+  backup?: BackupView;
+  /** Whether the backup is standing in for the provider right now. */
+  fallback?: FallbackStatus;
+};
+
+/** The backup provider as Settings shows it (jobauto fork): never the key. */
+export type BackupView = {
+  /** Null when there's no backup. */
+  provider: AiProvider | null;
+  baseUrl: string;
+  model: string;
+  keyState: KeyState;
+  keyEnding: string | null;
+};
+
+/**
+ * The fallback's state in this server (ai/fallback.ts): after a few failures
+ * in a row, the backup answers every request until `until`.
+ */
+export type FallbackStatus = {
+  /** Failures of the provider in a row, since its last answer. */
+  failures: number;
+  /** While the backup answers everything; null when it doesn't. */
+  until: string | null;
+  /** The last failure's message, for people. */
+  reason: string | null;
 };

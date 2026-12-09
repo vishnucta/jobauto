@@ -33,6 +33,11 @@ import {
   aiKeyEnding,
   aiKeyState,
   availableAiModels,
+  availableBackupModels,
+  backupChoiceSchema,
+  backupKeyView,
+  saveBackupChoice,
+  testBackupProvider,
   loadJobSearchView,
   offeredPortal,
   pickDocumentLanguage,
@@ -100,6 +105,37 @@ export const listAiModels = action(z.object({}), () => availableAiModels());
 
 /** "Test connection" (SET-2): a short prompt to the saved provider, timed, and kept for the section and the overview (E34-1). */
 export const testAiConnection = action(z.object({}), () => testAiProvider());
+
+// Settings → AI provider → Backup (jobauto fork, ai/fallback.ts): the same
+// fields for the provider that answers when the one above fails.
+
+/** Saves the backup's provider, address and model; null removes the backup, key and all. */
+export const saveBackupAiProvider = action(backupChoiceSchema, async (choice) => {
+  const { keyState, keyEnding, keyRemoved } = await saveBackupChoice(choice);
+  return { keyState, keyEnding, ...(keyRemoved ? { keyRemoved } : {}) };
+});
+
+/** Saves the backup's key, encrypted, or removes it. */
+export const saveBackupApiKey = action(
+  z.object({
+    change: z.discriminatedUnion("action", [
+      z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }),
+      z.object({ action: z.literal("clear") }),
+    ]),
+  }),
+  async ({ change }) => {
+    const current = await loadSettings();
+    if (!current.backupProvider) throw new ActionError("Choose a backup provider first.");
+    await saveSettings({ backupApiKeyEnc: applyApiKeyChange(current.backupApiKeyEnc, change) });
+    return backupKeyView();
+  },
+);
+
+/** The models the backup's server offers. */
+export const listBackupAiModels = action(z.object({}), () => availableBackupModels());
+
+/** "Test backup": a short prompt to the backup, timed. */
+export const testBackupAiConnection = action(z.object({}), () => testBackupProvider());
 
 // Settings → Job search (E14-4, E22-3). Every field saves on its own; each
 // returns what the section shows, never a key.

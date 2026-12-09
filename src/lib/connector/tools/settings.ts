@@ -95,6 +95,15 @@ async function settingsView(profileId: string) {
       ai_model: ai.model || null,
       api_key: ai.keyState,
       ready: aiReady,
+      // The backup that answers when the provider fails (jobauto fork, ai/fallback.ts); set in Settings → AI provider.
+      backup: ai.backup?.provider
+        ? {
+            provider_name: providerOption(ai.backup.provider).name,
+            ai_model: ai.backup.model || null,
+            api_key: ai.backup.keyState,
+            answering_everything_until: ai.fallback?.until ?? null,
+          }
+        : null,
       creativity: settings.creativity,
       never_invent_experience: settings.strict,
       show_what_changed: settings.showDiff,

@@ -3,8 +3,10 @@ import "server-only";
 import { AiProvider } from "@/generated/prisma/enums";
 import { recordUsage } from "@/lib/usage-data";
 
-import { loadAiConfig, type AiConfig } from "./config";
+import { loadAiConfig, loadBackupConfig, type AiConfig } from "./config";
 import { AiError } from "./errors";
+import { fallbackKey, FallbackProvider } from "./fallback";
+import { logServerWarning } from "@/lib/log";
 import { providerOption } from "./provider-options";
 import type { AIProvider } from "./provider";
 import { AnthropicProvider } from "./providers/anthropic";
@@ -46,7 +48,24 @@ export function createProvider(config: AiConfig): AIProvider {
   }
 }
 
-/** The provider configured in Settings, or by the DOSSIER_AI_* variables. */
+/**
+ * The provider configured in Settings, or by the DOSSIER_AI_* variables,
+ * with the backup from Settings behind it if there is one (jobauto fork,
+ * fallback.ts). A backup that can't be used (its key can't be read) is
+ * left out, and the provider answers alone.
+ */
 export async function getAiProvider(): Promise<AIProvider> {
-  return createProvider(await loadAiConfig());
+  const config = await loadAiConfig();
+  const primary = createProvider(config);
+  const backupConfig = await loadBackupConfig();
+  if (!backupConfig) return primary;
+  let backup: AIProvider;
+  try {
+    backup = createProvider(backupConfig);
+  } catch (error) {
+    if (!(error instanceof AiError)) throw error;
+    logServerWarning("AI fallback", `The backup ${backupConfig.provider} can't be used: ${error.message}`);
+    return primary;
+  }
+  return new FallbackProvider(primary, backup, fallbackKey(config, backupConfig));
 }

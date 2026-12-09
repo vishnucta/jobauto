@@ -25,6 +25,9 @@ import {
   saveAiProvider,
   saveAiTimeout,
   saveApiKey,
+  saveBackupAiProvider,
+  saveBackupApiKey,
+  testBackupAiConnection,
   saveScorer,
   saveOpenRouterScoringModel,
   saveScoringKey,
@@ -61,6 +64,45 @@ beforeEach(async () => {
   provider.current = new MockProvider({ model: "qwen2.5:3b", models: ["qwen2.5:3b", "llama3.1:8b"] });
 });
 afterAll(() => prisma().$disconnect());
+
+describe("the backup provider (jobauto fork)", () => {
+  it("saves its own provider, address, model and key, apart from the provider's", async () => {
+    await saveAiProvider({ provider: "GROQ", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b" });
+    await saveApiKey({ provider: "GROQ", change: { action: "set", value: "gsk-primary-key" } });
+    expect(await saveBackupAiProvider({ provider: "ANTHROPIC", baseUrl: " https://api.anthropic.com ", model: "claude-sonnet-5-5" })).toEqual({
+      ok: true,
+      data: { keyState: "none", keyEnding: null },
+    });
+    expect(await saveBackupApiKey({ change: { action: "set", value: "sk-ant-backup-key" } })).toEqual({ ok: true, data: { keyState: "set", keyEnding: "-key" } });
+    const saved = await settings();
+    expect(saved).toMatchObject({ provider: "GROQ", backupProvider: "ANTHROPIC", backupBaseUrl: "https://api.anthropic.com", backupModel: "claude-sonnet-5-5" });
+    expect(decryptApiKey(saved.backupApiKeyEnc!)).toBe("sk-ant-backup-key");
+    expect(decryptApiKey(saved.apiKeyEnc!)).toBe("gsk-primary-key");
+  });
+
+  it("removes its key for another provider or host, and everything with None", async () => {
+    await saveBackupAiProvider({ provider: "ANTHROPIC", baseUrl: "", model: "" });
+    await saveBackupApiKey({ change: { action: "set", value: "sk-ant-backup-key" } });
+    await saveBackupAiProvider({ provider: "ANTHROPIC", baseUrl: "", model: "claude-haiku-5-5" });
+    expect((await settings()).backupApiKeyEnc).not.toBeNull();
+    expect(await saveBackupAiProvider({ provider: "GROQ", baseUrl: "", model: "" })).toMatchObject({ data: { keyState: "none" } });
+    expect((await settings()).backupApiKeyEnc).toBeNull();
+
+    await saveBackupApiKey({ change: { action: "set", value: "gsk-backup-key" } });
+    expect(await saveBackupAiProvider({ provider: null, baseUrl: "", model: "" })).toEqual({ ok: true, data: { keyState: "none", keyEnding: null } });
+    expect(await settings()).toMatchObject({ backupProvider: null, backupBaseUrl: null, backupModel: null, backupApiKeyEnc: null });
+  });
+
+  it("takes no key without a backup provider, and its test says so", async () => {
+    expect(await saveBackupApiKey({ change: { action: "set", value: "sk-x" } })).toMatchObject({ ok: false, error: "Choose a backup provider first." });
+    expect(await testBackupAiConnection({})).toEqual({ ok: true, data: { connected: false, message: "Choose a backup provider first." } });
+  });
+
+  it("tests the backup", async () => {
+    await saveBackupAiProvider({ provider: "LOCAL", baseUrl: "http://ollama:11434", model: "qwen2.5:3b" });
+    expect(await testBackupAiConnection({})).toMatchObject({ ok: true, data: { connected: true, model: "qwen2.5:3b" } });
+  });
+});
 
 describe("saveAiProvider", () => {
   it("saves the provider, address and model (SET-1)", async () => {

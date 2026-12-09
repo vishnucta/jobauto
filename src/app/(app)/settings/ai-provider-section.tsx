@@ -18,6 +18,7 @@ import { formatShortDate } from "@/lib/dates";
 
 import { listAiModels, saveAiProvider, saveAiTimeout, saveApiKey, testAiConnection } from "./actions";
 import { publishAiChoice, whereItRuns } from "./ai-data-flows";
+import { BackupProviderSection } from "./backup-provider-section";
 import { SettingsSectionIntro } from "./settings-screen";
 
 type Connection =
@@ -384,6 +385,12 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
           <ConnectionStatus connection={connection} onTest={() => void test()} />
         </div>
       </Card>
+
+      <BackupProviderSection
+        initial={initial.backup ?? { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null }}
+        fallback={initial.fallback ?? { failures: 0, until: null, reason: null }}
+        primary={{ provider, model }}
+      />
     </>
   );
 }

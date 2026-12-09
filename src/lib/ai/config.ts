@@ -5,6 +5,7 @@ import { env, type Env } from "@/lib/env";
 import { loadSettings } from "@/lib/settings-data";
 
 import { API_KEY_UNREADABLE, ApiKeyUnreadable, apiKeyState, decryptApiKey } from "./api-key";
+import { fallbackKey, fallbackStatus } from "./fallback";
 import { DEFAULT_TIMEOUT_SECONDS, type AiSettingsView, type KeyState } from "./provider-options";
 
 // Which provider to use and how to reach it (E6-1): what's saved in Settings,
@@ -96,6 +97,48 @@ export function resolveAiConfig(saved: SavedSettings | null, source: AiEnv, secr
   };
 }
 
+type SavedBackup = {
+  backupProvider: AiProvider | null;
+  backupBaseUrl: string | null;
+  backupModel: string | null;
+  backupApiKeyEnc: string | null;
+  aiTimeoutSeconds?: number | null;
+};
+
+/**
+ * The backup provider saved in Settings (jobauto fork, fallback.ts), or null
+ * when there's none. Only Settings sets it, never DOSSIER_AI_*; it shares the
+ * saved timeout, or else has its provider's own.
+ */
+export function resolveBackupConfig(saved: SavedBackup, secret?: string): AiConfig | null {
+  const provider = saved.backupProvider;
+  if (!provider) return null;
+  const defaults = PROVIDER_DEFAULTS[provider];
+  let apiKey: string | null = null;
+  let apiKeyProblem: string | null = null;
+  if (saved.backupApiKeyEnc) {
+    try {
+      apiKey = decryptApiKey(saved.backupApiKeyEnc, secret);
+    } catch (error) {
+      if (!(error instanceof ApiKeyUnreadable)) throw error;
+      apiKeyProblem = API_KEY_UNREADABLE;
+    }
+  }
+  return {
+    provider,
+    baseUrl: saved.backupBaseUrl || defaults.baseUrl,
+    model: saved.backupModel || defaults.model,
+    apiKey,
+    apiKeyProblem,
+    timeoutMs: (saved.aiTimeoutSeconds ?? defaults.timeoutSeconds) * 1000,
+  };
+}
+
+/** The backup provider's configuration right now, or null for none. */
+export async function loadBackupConfig(): Promise<AiConfig | null> {
+  return resolveBackupConfig(await loadSettings());
+}
+
 /**
  * Whether two addresses of a provider are the same server (scheme, host and
  * port), so a key for one may go to the other: another path is the same
@@ -134,6 +177,25 @@ export async function loadAiSettingsView(): Promise<AiSettingsView> {
     test: test && test.provider === config.provider && test.baseUrl === config.baseUrl && test.model === model ? { at: test.at, ok: test.ok, seconds: test.seconds, error: test.error } : null,
     timeoutSeconds: saved.aiTimeoutSeconds,
     envTimeoutSeconds: env.DOSSIER_AI_TIMEOUT_SECONDS ?? null,
+    ...backupView(saved, config),
+  };
+}
+
+/** The backup and the fallback's state, for the section (jobauto fork); never the key. */
+function backupView(saved: Awaited<ReturnType<typeof loadSettings>>, config: AiConfig): Pick<AiSettingsView, "backup" | "fallback"> {
+  const backupConfig = resolveBackupConfig(saved);
+  const backupKey = { provider: saved.backupProvider, apiKeyEnc: saved.backupApiKeyEnc };
+  return {
+    backup: backupConfig
+      ? {
+          provider: backupConfig.provider,
+          baseUrl: backupConfig.baseUrl,
+          model: backupConfig.model ?? "",
+          keyState: saved.backupApiKeyEnc ? apiKeyState(saved.backupApiKeyEnc) : "none",
+          keyEnding: keyEnding(backupKey),
+        }
+      : { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null },
+    fallback: backupConfig ? fallbackStatus(fallbackKey(config, backupConfig)) : { failures: 0, until: null, reason: null },
   };
 }
 

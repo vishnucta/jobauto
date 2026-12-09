@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { encryptApiKey } from "./api-key";
-import { isAiUsable, resolveAiConfig, sameServer } from "./config";
+import { isAiUsable, resolveAiConfig, resolveBackupConfig, sameServer } from "./config";
+import { FallbackProvider } from "./fallback";
 import { AiError } from "./errors";
-import { createProvider } from "./index";
+import { createProvider, getAiProvider } from "./index";
 
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32) } }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
@@ -141,5 +142,58 @@ describe("sameServer", () => {
     expect(sameServer("OPENAI", "https://openrouter.ai", "http://openrouter.ai")).toBe(false);
     expect(sameServer("LMSTUDIO", "http://localhost:1234", "http://host.docker.internal:1234")).toBe(false);
     expect(sameServer("OPENAI", "https://", "https://")).toBe(false);
+  });
+});
+
+describe("resolveBackupConfig (jobauto fork)", () => {
+  const none = { backupProvider: null, backupBaseUrl: null, backupModel: null, backupApiKeyEnc: null };
+
+  it("is null without a backup provider", () => {
+    expect(resolveBackupConfig(none)).toBeNull();
+  });
+
+  it("fills in the provider's address and model, reads its own key, and shares the saved timeout", () => {
+    expect(resolveBackupConfig({ ...none, backupProvider: "ANTHROPIC", backupApiKeyEnc: encryptApiKey("sk-backup") })).toEqual({
+      provider: "ANTHROPIC",
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-sonnet-5-5",
+      apiKey: "sk-backup",
+      apiKeyProblem: null,
+      timeoutMs: 120_000,
+    });
+    expect(resolveBackupConfig({ ...none, backupProvider: "GROQ", backupModel: "llama-x", aiTimeoutSeconds: 30 })).toMatchObject({ model: "llama-x", apiKey: null, timeoutMs: 30_000 });
+  });
+
+  it("reports a backup key it can't read", () => {
+    expect(resolveBackupConfig({ ...none, backupProvider: "GROQ", backupApiKeyEnc: encryptApiKey("sk", "b".repeat(32)) })).toMatchObject({
+      apiKey: null,
+      apiKeyProblem: "Your saved API key can't be read. Please enter it again.",
+    });
+  });
+});
+
+describe("getAiProvider with a backup (jobauto fork)", () => {
+  const primary = { provider: "GROQ", baseUrl: null, model: "openai/gpt-oss-120b", apiKeyEnc: encryptApiKey("gsk-primary") };
+
+  it("is the provider alone without a backup", async () => {
+    saved.settings = { ...primary, backupProvider: null };
+    const ai = await getAiProvider();
+    expect(ai).not.toBeInstanceOf(FallbackProvider);
+    expect(ai.kind).toBe("GROQ");
+  });
+
+  it("puts the backup behind the provider", async () => {
+    saved.settings = { ...primary, backupProvider: "ANTHROPIC", backupModel: "claude-x", backupApiKeyEnc: encryptApiKey("sk-backup") };
+    const ai = await getAiProvider();
+    expect(ai).toBeInstanceOf(FallbackProvider);
+    expect(ai.kind).toBe("GROQ");
+    expect((ai as FallbackProvider).backup).toMatchObject({ kind: "ANTHROPIC", model: "claude-x" });
+  });
+
+  it("leaves out a backup whose key can't be read", async () => {
+    saved.settings = { ...primary, backupProvider: "ANTHROPIC", backupApiKeyEnc: encryptApiKey("sk", "b".repeat(32)) };
+    const ai = await getAiProvider();
+    expect(ai).not.toBeInstanceOf(FallbackProvider);
+    expect(ai.kind).toBe("GROQ");
   });
 });

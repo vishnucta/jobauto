@@ -155,6 +155,14 @@ const settingsSchema = z.object({
   apiKeyEnc: z.string().nullable().catch(null),
   /** How long one AI request may take, in seconds (public issue 118); null for DOSSIER_AI_TIMEOUT_SECONDS's, or the provider's own. */
   aiTimeoutSeconds: z.coerce.number().int().min(AI_TIMEOUT_LIMITS.min).max(AI_TIMEOUT_LIMITS.max).nullable().catch(null),
+  // The backup AI provider (jobauto fork, ai/fallback.ts): asked when the
+  // one above fails for a reason another provider can fix. Null is none.
+  // It has its own address, model and key, and shares the timeout above.
+  backupProvider: z.enum(AiProvider).nullable().catch(null),
+  backupBaseUrl: z.string().nullable().catch(null),
+  backupModel: z.string().nullable().catch(null),
+  /** Encrypted like apiKeyEnc; never exported or sent to the client. */
+  backupApiKeyEnc: z.string().nullable().catch(null),
   creativity: z.enum(Creativity).catch(Creativity.BALANCED),
   /** "Never invent experience" (SET-4). */
   strict: flag(true),
