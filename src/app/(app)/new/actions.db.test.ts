@@ -237,7 +237,7 @@ describe("addGapSkill (E30-5 before writing)", () => {
   it("adds the skill to the profile, linked to the role it was used in, with what was done there", async () => {
     const role = await prisma().experience.create({ data: { profileId: TEST_PROFILE_ID, company: "Northwind", role: "Designer", bullets: "Ran research." } });
     const result = await addGapSkill({ profileId: TEST_PROFILE_ID, name: "Payments", experienceId: role.id, did: "Designed the payouts flow." });
-    expect(result).toEqual({ ok: true, data: { name: "Payments", where: "Northwind", experienceId: role.id } });
+    expect(result).toEqual({ ok: true, data: { name: "Payments", where: "Northwind", experienceId: role.id, alsoIn: [] } });
     expect(await prisma().experience.findUniqueOrThrow({ where: { id: role.id }, include: { skills: { include: { skill: true } } } })).toMatchObject({
       bullets: "Ran research.\nDesigned the payouts flow.",
       skills: [{ skill: { name: "Payments" } }],

@@ -357,9 +357,11 @@ export const addMatchSkill = action(
     experienceId: z.string().min(1).nullish(),
     /** What was done with it, a line for that role's points; optional. */
     did: z.string().trim().max(500).optional(),
+    /** More roles it was used in (jobauto fork): linked to the skill too. */
+    alsoIn: z.array(z.string().min(1)).max(50).optional(),
   }),
-  async ({ id, index, experienceId, did }) => {
-    const added = await addMissingSkill(id, index, { experienceId, did });
+  async ({ id, index, experienceId, did, alsoIn }) => {
+    const added = await addMissingSkill(id, index, { experienceId, did, alsoIn });
     refresh(id);
     return added;
   },

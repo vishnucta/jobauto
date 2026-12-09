@@ -3,12 +3,15 @@
 import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/cn";
 
-/** What a gap's "Add to profile" sends (E30-5): the role it was used in, and what was done there. */
-export type GapAnswer = { experienceId: string | null; did: string };
+/**
+ * What a gap's "Add to profile" sends (E30-5): the role it was used in, and what was done there. With several roles
+ * ticked (jobauto fork), `experienceId` is the first of them, which gets the line, and `alsoIn` the others.
+ */
+export type GapAnswer = { experienceId: string | null; did: string; alsoIn?: string[] };
 
 /**
  * Adding a gap's skill to the profile (E30-5, design 4g): where it was used
@@ -30,10 +33,17 @@ export function GapForm({
   onCancel: () => void;
   className?: string;
 }) {
-  const [role, setRole] = useState(roles[0]?.id ?? "");
+  // The roles ticked; the first is ticked to start with, as the likeliest. None ticked: only the skills.
+  const [ticked, setTicked] = useState<readonly string[]>(roles[0] ? [roles[0].id] : []);
   const [did, setDid] = useState("");
   const [pending, startTransition] = useTransition();
-  const add = () => startTransition(() => onAdd({ experienceId: role || null, did: role ? did.trim() : "" }));
+  // In the roles' own order, whatever order they were ticked in.
+  const chosen = roles.filter((entry) => ticked.includes(entry.id));
+  const role = chosen[0]?.id ?? "";
+  const add = () =>
+    startTransition(() =>
+      onAdd({ experienceId: role || null, did: role ? did.trim() : "", ...(chosen.length > 1 ? { alsoIn: chosen.slice(1).map((entry) => entry.id) } : {}) }),
+    );
   return (
     <div
       role="group"
@@ -44,14 +54,19 @@ export function GapForm({
       className={cn("flex flex-col gap-3 border-t border-line pt-3", className)}
     >
       <p className="text-meta text-muted">Only add it if it&apos;s true. Dossier will use it from here on.</p>
-      <Select label="Where you used it" value={role} onChange={(event) => setRole(event.target.value)} autoFocus>
-        {roles.map((entry) => (
-          <option key={entry.id} value={entry.id}>
-            {entry.label}
-          </option>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-label font-medium">Where you used it</legend>
+        {roles.map((entry, index) => (
+          <Checkbox
+            key={entry.id}
+            label={entry.label}
+            checked={ticked.includes(entry.id)}
+            onChange={(event) => setTicked((current) => (event.target.checked ? [...current, entry.id] : current.filter((id) => id !== entry.id)))}
+            autoFocus={index === 0}
+          />
         ))}
-        <option value="">Not in a role, only my skills</option>
-      </Select>
+        <p className="text-meta text-muted">{roles.length === 0 ? "Your profile has no roles yet: it goes to your skills." : "Tick every role you used it in. With none ticked it goes to your skills only."}</p>
+      </fieldset>
       {role && (
         <Textarea
           label={
@@ -64,6 +79,7 @@ export function GapForm({
           value={did}
           onChange={(event) => setDid(event.target.value)}
           placeholder={`e.g. Set up ${skill} for the team's deploys`}
+          hint={chosen.length > 1 ? `Added as a point to ${chosen[0].label} only.` : undefined}
         />
       )}
       <div className="flex flex-wrap items-center gap-3">

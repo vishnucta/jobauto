@@ -38,8 +38,8 @@ export function missingSkills(match: unknown, extracted: unknown): MissingSkill[
 export async function addMissingSkill(
   applicationId: string,
   index: number,
-  { experienceId, did }: { experienceId?: string | null; did?: string } = {},
-): Promise<{ name: string; where: string; experienceId: string | null }> {
+  { experienceId, did, alsoIn }: { experienceId?: string | null; did?: string; alsoIn?: readonly string[] } = {},
+): Promise<{ name: string; where: string; experienceId: string | null; alsoIn: string[] }> {
   const application = await prisma.application.findUnique({ where: { id: applicationId }, select: { match: true, extracted: true } });
   if (!application) throw new ActionError("That application no longer exists.");
   const missing = missingSkills(application.match, application.extracted).find((entry) => entry.index === index);
@@ -54,10 +54,32 @@ export async function addMissingSkill(
     const line = did?.trim();
     if (line) await prisma.experience.update({ where: { id: role.id }, data: { bullets: role.bullets.trim() ? `${role.bullets.trimEnd()}\n${line}` : line } });
   }
-  const where = role ? role.company.trim() || role.role.trim() : "";
+  // The other roles it was used in (jobauto fork): linked to the skill too; the line goes to the first only.
+  const also = role ? await linkSkillToRoles(profileId, skill.id, (alsoIn ?? []).filter((id) => id !== role.id)) : [];
+  const where = role ? [role, ...also].map(roleName).filter(Boolean).join(", ") : "";
   const items = matchSchema.parse(application.match).items.map((entry, position) =>
-    position !== index ? entry : role ? { ...entry, result: "covered" as const, skill: skill.name, experienceIds: [role.id], note: where ? `At ${where}` : "In a role" } : withSkillAdded(entry, skill.name),
+    position !== index
+      ? entry
+      : role
+        ? { ...entry, result: "covered" as const, skill: skill.name, experienceIds: [role.id, ...also.map((other) => other.id)], note: where ? `At ${where}` : "In a role" }
+        : withSkillAdded(entry, skill.name),
   );
   await prisma.application.update({ where: { id: applicationId }, data: { match: { items } } });
-  return { name: skill.name, where, experienceId: role?.id ?? null };
+  return { name: skill.name, where, experienceId: role?.id ?? null, alsoIn: also.map((other) => other.id) };
+}
+
+/** How a role is named in a note: its company, or its title. */
+export const roleName = (role: { company: string; role: string }) => role.company.trim() || role.role.trim();
+
+/**
+ * Links a skill to more of a profile's roles (jobauto fork): "Where you used it" takes several. Ids that aren't the
+ * profile's roles are skipped. The roles linked, in the profile's order.
+ */
+export async function linkSkillToRoles(profileId: string, skillId: string, ids: readonly string[]): Promise<{ id: string; company: string; role: string }[]> {
+  if (ids.length === 0) return [];
+  const roles = await prisma.experience.findMany({ where: { profileId, id: { in: [...ids] } }, orderBy: [{ sort: "asc" }, { createdAt: "asc" }], select: { id: true, company: true, role: true } });
+  for (const role of roles) {
+    await prisma.experienceSkill.upsert({ where: { experienceId_skillId: { experienceId: role.id, skillId } }, create: { experienceId: role.id, skillId }, update: {} });
+  }
+  return roles;
 }

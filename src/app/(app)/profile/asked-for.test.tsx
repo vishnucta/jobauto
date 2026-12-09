@@ -66,11 +66,11 @@ describe("AskedForCard (E33-3)", () => {
 
   it("adds a gap where it was used, and it's covered at once", async () => {
     const user = userEvent.setup();
-    vi.mocked(addAskedSkill).mockResolvedValue({ ok: true, data: { skill: { id: "s2", name: "Kubernetes", group: "" }, experienceId: "e1", bullets: "Led the redesign\nRan the clusters" } });
+    vi.mocked(addAskedSkill).mockResolvedValue({ ok: true, data: { skill: { id: "s2", name: "Kubernetes", group: "" }, experienceId: "e1", bullets: "Led the redesign\nRan the clusters", alsoIn: [] } });
     render(<Harness demand={many} />);
     await user.click(screen.getByRole("button", { name: "Add Kubernetes" }));
     const form = screen.getByRole("group", { name: "Add Kubernetes to your profile" });
-    expect(within(form).getByLabelText("Where you used it")).toHaveValue("e1");
+    expect(within(within(form).getByRole("group", { name: "Where you used it" })).getAllByRole("checkbox")[0]).toBeChecked();
     await user.type(within(form).getByLabelText(/What you did with it/), "Ran the clusters");
     await user.click(within(form).getByRole("button", { name: "Add to profile" }));
     expect(addAskedSkill).toHaveBeenCalledWith({ profileId: "p1", name: "Kubernetes", experienceId: "e1", did: "Ran the clusters" });
@@ -139,7 +139,7 @@ describe("GapPrompt (E33-4)", () => {
 
   it("adds a line to the role, with the skill, and then asks about the next gap", async () => {
     const user = userEvent.setup();
-    vi.mocked(addAskedSkill).mockResolvedValue({ ok: true, data: { skill: { id: "s2", name: "Kubernetes", group: "" }, experienceId: "e1", bullets: "Led the redesign\nRan the clusters" } });
+    vi.mocked(addAskedSkill).mockResolvedValue({ ok: true, data: { skill: { id: "s2", name: "Kubernetes", group: "" }, experienceId: "e1", bullets: "Led the redesign\nRan the clusters", alsoIn: [] } });
     render(<PromptHarness demand={many} />);
     await user.click(screen.getByRole("button", { name: "Add a line" }));
     await user.type(screen.getByLabelText("What you did with Kubernetes at Northwind Logistics"), "Ran the clusters{Enter}");

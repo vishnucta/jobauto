@@ -1153,9 +1153,9 @@ describe("the Fit column and the Job posting tab (E8-7, E30-3)", () => {
     open({ roles, resume });
     await user.click(within(column()).getByRole("button", { name: "Add to profile" }));
     const form = within(column()).getByRole("group", { name: "Add Kubernetes to your profile" });
-    expect(within(form).getByLabelText("Where you used it")).toHaveFocus();
+    expect(within(within(form).getByRole("group", { name: "Where you used it" })).getByRole("checkbox", { name: "Northwind Logistics, 2021 – now" })).toBeChecked();
     await user.type(within(form).getByLabelText(/What you did with it/), "Set up the clusters");
-    vi.mocked(addMatchSkill).mockResolvedValueOnce({ ok: true, data: { name: "Kubernetes", where: "Northwind Logistics", experienceId: "e1" } });
+    vi.mocked(addMatchSkill).mockResolvedValueOnce({ ok: true, data: { name: "Kubernetes", where: "Northwind Logistics", experienceId: "e1", alsoIn: [] } });
     await user.click(within(form).getByRole("button", { name: "Add to profile" }));
     expect(addMatchSkill).toHaveBeenCalledWith({ id: "app-1", index: 1, experienceId: "e1", did: "Set up the clusters" });
     expect(toast).toHaveBeenLastCalledWith("Added “Kubernetes” to your profile, at Northwind Logistics. Rewrite that role on the resume?", expect.objectContaining({ action: expect.objectContaining({ label: "Rewrite it" }) }));

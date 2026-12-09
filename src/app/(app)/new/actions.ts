@@ -15,6 +15,7 @@ import { readPostingJob } from "@/lib/jobs/read-posting";
 import { scorePastedPostingJob } from "@/lib/jobs/score-posting";
 import { startJob } from "@/lib/jobs/runner";
 import { writeApplicationJob, writeApplicationJobKey } from "@/lib/jobs/write-application";
+import { linkSkillToRoles, roleName } from "@/lib/match-skills";
 import { fetchPosting } from "@/lib/posting-fetch";
 import { companyKey } from "@/lib/dedupe";
 import { PASTED_SOURCE } from "@/lib/job-search/sources";
@@ -157,8 +158,10 @@ export const addGapSkill = action(
     name: z.string().trim().min(1).max(100),
     experienceId: z.string().min(1).nullish(),
     did: z.string().trim().max(500).optional(),
+    /** More roles it was used in (jobauto fork): linked to the skill too. */
+    alsoIn: z.array(z.string().min(1)).max(50).optional(),
   }),
-  async ({ profileId: asked, name, experienceId, did }) => {
+  async ({ profileId: asked, name, experienceId, did, alsoIn }) => {
     const profileId = await profileIdOr(asked);
     const role = experienceId ? await prisma.experience.findFirst({ where: { id: experienceId, profileId }, select: { id: true, company: true, role: true, bullets: true } }) : null;
     if (experienceId && !role) throw new ActionError("That role is no longer in your profile. Reload the page to see what's there now.");
@@ -167,7 +170,8 @@ export const addGapSkill = action(
       await prisma.experienceSkill.upsert({ where: { experienceId_skillId: { experienceId: role.id, skillId: skill.id } }, create: { experienceId: role.id, skillId: skill.id }, update: {} });
       if (did) await prisma.experience.update({ where: { id: role.id }, data: { bullets: role.bullets.trim() ? `${role.bullets.trimEnd()}\n${did}` : did } });
     }
-    return { name: skill.name, where: role ? role.company.trim() || role.role.trim() : "", experienceId: role?.id ?? null };
+    const also = role ? await linkSkillToRoles(profileId, skill.id, (alsoIn ?? []).filter((id) => id !== role.id)) : [];
+    return { name: skill.name, where: role ? [role, ...also].map(roleName).filter(Boolean).join(", ") : "", experienceId: role?.id ?? null, alsoIn: also.map((other) => other.id) };
   },
 );
 

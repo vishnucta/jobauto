@@ -354,7 +354,7 @@ describe("the review (E31-3)", () => {
   });
 
   it("adds a gap's skill to the profile with the role it was used in, which covers it (E30-5)", async () => {
-    vi.mocked(addGapSkill).mockResolvedValue({ ok: true, data: { name: "Accessibility", where: "Northwind", experienceId: "role-1" } });
+    vi.mocked(addGapSkill).mockResolvedValue({ ok: true, data: { name: "Accessibility", where: "Northwind", experienceId: "role-1", alsoIn: [] } });
     await review({ roles: { first: [{ id: "role-1", label: "Northwind, 2021 – now" }] }, profiles: [{ id: "first", name: "Design" }], defaultProfileId: "first" });
     const fit = within(screen.getAllByRole("complementary", { name: "How you fit" })[0]);
     await userEvent.click(fit.getByRole("button", { name: "Add to profile" }));

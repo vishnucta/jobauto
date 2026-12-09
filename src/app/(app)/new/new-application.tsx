@@ -353,13 +353,13 @@ export function NewApplication({
 
   // E30-5 before writing: a gap's skill goes into the profile, with the role it was used in; the row is covered, or partly.
   const addToProfile = async (index: number, skill: string, answer: GapAnswer): Promise<boolean> => {
-    const result = toastResult(await addGapSkill({ profileId, name: skill, experienceId: answer.experienceId, did: answer.did }));
+    const result = toastResult(await addGapSkill({ profileId, name: skill, experienceId: answer.experienceId, did: answer.did, alsoIn: answer.alsoIn }));
     if (!result.ok) return false;
-    const { name, where, experienceId } = result.data;
+    const { name, where, experienceId, alsoIn } = result.data;
     setDraft((current) => {
       if (!current.read) return current;
       const items = current.read.match.items.map((item, position) =>
-        position !== index ? item : experienceId ? { ...item, result: "covered" as const, skill: name, experienceIds: [experienceId], note: where ? `At ${where}` : "In a role" } : withSkillAdded(item, name),
+        position !== index ? item : experienceId ? { ...item, result: "covered" as const, skill: name, experienceIds: [experienceId, ...alsoIn], note: where ? `At ${where}` : "In a role" } : withSkillAdded(item, name),
       );
       return { ...current, read: { ...current.read, match: { items } } };
     });

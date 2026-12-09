@@ -6,6 +6,7 @@ import { z } from "zod";
 import { CustomSectionCountsAs, CustomSectionFormat, LanguageLevel } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { prisma } from "@/lib/prisma";
+import { linkSkillToRoles } from "@/lib/match-skills";
 import { findOrCreateSkill } from "@/lib/profile-entries";
 import { applyProfileImportJob, discardProfileImports } from "@/lib/jobs/import-profile";
 import { isPhotoDataUrl, PHOTO_MAX_LENGTH } from "@/lib/photo";
@@ -713,8 +714,8 @@ export const restoreReference = action(referenceFields.extend({ profileId }), as
  * or null when it didn't change.
  */
 export const addAskedSkill = action(
-  z.object({ profileId, name: skillName, experienceId: id.nullish(), did: z.string().trim().max(500).optional() }),
-  async ({ profileId: asked, name, experienceId, did }) => {
+  z.object({ profileId, name: skillName, experienceId: id.nullish(), did: z.string().trim().max(500).optional(), alsoIn: z.array(id).max(50).optional() }),
+  async ({ profileId: asked, name, experienceId, did, alsoIn }) => {
     const owner = await ownProfile(asked);
     const role = experienceId ? await prisma.experience.findFirst({ where: { id: experienceId, profileId: owner }, select: { id: true, bullets: true } }) : null;
     if (experienceId && !role) throw new ActionError("That role is no longer in your profile. Reload the page.");
@@ -727,7 +728,9 @@ export const addAskedSkill = action(
         await prisma.experience.update({ where: { id: role.id }, data: { bullets } });
       }
     }
-    return { skill, experienceId: role?.id ?? null, bullets };
+    // The other roles it was used in (jobauto fork): linked to the skill too; the line went to the first only.
+    const also = role ? await linkSkillToRoles(owner, skill.id, (alsoIn ?? []).filter((other) => other !== role.id)) : [];
+    return { skill, experienceId: role?.id ?? null, bullets, alsoIn: also.map((other) => other.id) };
   },
 );
 

@@ -982,8 +982,8 @@ export function ApplicationView({
    * "Add to profile" on a gap in the Fit column (E8-7, E30-5): the skill,
    * linked to the role it was used in, then an offer to rewrite that role.
    */
-  const addSkill = async (index: number, _skill: string, { experienceId, did }: GapAnswer) => {
-    const result = await addMatchSkill({ id: application.id, index, experienceId, did: did || undefined });
+  const addSkill = async (index: number, _skill: string, { experienceId, did, alsoIn }: GapAnswer) => {
+    const result = await addMatchSkill({ id: application.id, index, experienceId, did: did || undefined, ...(alsoIn?.length ? { alsoIn } : {}) });
     if (!result.ok) {
       toast(result.error);
       return false;

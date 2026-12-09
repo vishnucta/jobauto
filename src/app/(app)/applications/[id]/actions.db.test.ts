@@ -673,7 +673,7 @@ describe("addMatchSkill (E8-7)", () => {
   });
 
   it("adds the skill to the profile and marks the requirement partly covered", async () => {
-    expect(await addMatchSkill({ id: "app-1", index: 0 })).toEqual({ ok: true, data: { name: "Kubernetes", where: "", experienceId: null } });
+    expect(await addMatchSkill({ id: "app-1", index: 0 })).toEqual({ ok: true, data: { name: "Kubernetes", where: "", experienceId: null, alsoIn: [] } });
     expect(await prisma().skill.findMany({ select: { name: true } })).toEqual([{ name: "Kubernetes" }]);
     const { match } = await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } });
     expect(match).toMatchObject({ items: [{ result: "partial", skill: "Kubernetes", note: "In your skills, but not linked to a role yet" }, { result: "gap" }] });
@@ -688,12 +688,27 @@ describe("addMatchSkill (E8-7)", () => {
     const { profileId } = await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } });
     const role = await prisma().experience.create({ data: { profileId: profileId ?? TEST_PROFILE_ID, company: "Northwind", role: "Designer", bullets: "Led the portal" } });
     const result = await addMatchSkill({ id: "app-1", index: 0, experienceId: role.id, did: " Designed the deploy dashboard " });
-    expect(result).toEqual({ ok: true, data: { name: "Kubernetes", where: "Northwind", experienceId: role.id } });
+    expect(result).toEqual({ ok: true, data: { name: "Kubernetes", where: "Northwind", experienceId: role.id, alsoIn: [] } });
     const skill = await prisma().skill.findFirstOrThrow({ where: { name: "Kubernetes" } });
     expect(await prisma().experienceSkill.findMany()).toEqual([{ experienceId: role.id, skillId: skill.id }]);
     expect((await prisma().experience.findUniqueOrThrow({ where: { id: role.id } })).bullets).toBe("Led the portal\nDesigned the deploy dashboard");
     const { match } = await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } });
     expect(match).toMatchObject({ items: [{ result: "covered", skill: "Kubernetes", experienceIds: [role.id], note: "At Northwind" }, { result: "gap" }] });
+  });
+
+  it("links it to every role it was used in; only the first gets the line (jobauto fork)", async () => {
+    const { profileId } = await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } });
+    const owner = profileId ?? TEST_PROFILE_ID;
+    const first = await prisma().experience.create({ data: { profileId: owner, company: "Northwind", role: "Designer", bullets: "Led the portal", sort: 0 } });
+    const second = await prisma().experience.create({ data: { profileId: owner, company: "Fieldnote", role: "Designer", bullets: "Ran research", sort: 1 } });
+    const other = await prisma().profile.create({ data: { name: "Other" } });
+    const foreign = await prisma().experience.create({ data: { profileId: other.id, company: "Elsewhere", role: "Designer" } });
+    const result = await addMatchSkill({ id: "app-1", index: 0, experienceId: first.id, did: "Designed the deploy dashboard", alsoIn: [second.id, foreign.id, first.id] });
+    expect(result).toEqual({ ok: true, data: { name: "Kubernetes", where: "Northwind, Fieldnote", experienceId: first.id, alsoIn: [second.id] } });
+    expect((await prisma().experienceSkill.findMany()).map((link) => link.experienceId).sort()).toEqual([first.id, second.id].sort());
+    expect((await prisma().experience.findUniqueOrThrow({ where: { id: second.id } })).bullets).toBe("Ran research");
+    const { match } = await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } });
+    expect(match).toMatchObject({ items: [{ result: "covered", experienceIds: [first.id, second.id], note: "At Northwind, Fieldnote" }, { result: "gap" }] });
   });
 
   it("refuses a role from another profile", async () => {
@@ -720,7 +735,7 @@ describe("addMatchSkill (E8-7)", () => {
     });
 
     it("adds the row's own skill, not the extracted requirement's at that place", async () => {
-      expect(await addMatchSkill({ id: "app-1", index: 1 })).toEqual({ ok: true, data: { name: "Docker", where: "", experienceId: null } });
+      expect(await addMatchSkill({ id: "app-1", index: 1 })).toEqual({ ok: true, data: { name: "Docker", where: "", experienceId: null, alsoIn: [] } });
       expect(await prisma().skill.findMany({ select: { name: true } })).toEqual([{ name: "Docker" }]);
       const { match } = await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } });
       expect(match).toMatchObject({ items: [{ result: "gap" }, { result: "partial", skill: "Docker" }] });

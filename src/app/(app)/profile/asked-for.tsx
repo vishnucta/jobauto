@@ -62,22 +62,29 @@ export function useAskedFor({
   const known = useMemo(() => [...profile.skills.map((skill) => skill.name), ...profile.languages.map((language) => language.name)], [profile.skills, profile.languages]);
   const asks = useMemo(() => askedFor(demand, { known, hidden }), [demand, known, hidden]);
 
-  const add = async (name: string, { experienceId, did }: GapAnswer) => {
-    const result = await addAskedSkill({ profileId, name, experienceId, did: did || undefined });
+  const add = async (name: string, { experienceId, did, alsoIn }: GapAnswer) => {
+    const result = await addAskedSkill({ profileId, name, experienceId, did: did || undefined, alsoIn });
     if (!result.ok) {
       toast(result.error);
       return false;
     }
-    const { skill, experienceId: linked, bullets } = result.data;
+    const { skill, experienceId: linked, bullets, alsoIn: more } = result.data;
     update((current) => ({
       ...current,
       skills: current.skills.some((entry) => entry.id === skill.id) ? current.skills : [...current.skills, skill],
       experience: current.experience.map((role) =>
-        role.id !== linked ? role : { ...role, skillIds: role.skillIds.includes(skill.id) ? role.skillIds : [...role.skillIds, skill.id], bullets: bullets ?? role.bullets },
+        role.id !== linked && !more.includes(role.id)
+          ? role
+          : { ...role, skillIds: role.skillIds.includes(skill.id) ? role.skillIds : [...role.skillIds, skill.id], bullets: role.id === linked ? (bullets ?? role.bullets) : role.bullets },
       ),
     }));
-    const role = linked ? profile.experience.find((entry) => entry.id === linked) : undefined;
-    const where = role ? role.company.trim() || role.role.trim() : "";
+    const where = linked
+      ? [linked, ...more]
+          .map((roleId) => profile.experience.find((entry) => entry.id === roleId))
+          .map((role) => (role ? role.company.trim() || role.role.trim() : ""))
+          .filter(Boolean)
+          .join(", ")
+      : "";
     toast(where ? `Added “${skill.name}” to your profile, at ${where}.` : `Added “${skill.name}” to your skills. Attach it to a role under Experience to make it count.`);
     return true;
   };
