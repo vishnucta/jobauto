@@ -163,6 +163,8 @@ const settingsSchema = z.object({
   backupModel: z.string().nullable().catch(null),
   /** Encrypted like apiKeyEnc; never exported or sent to the client. */
   backupApiKeyEnc: z.string().nullable().catch(null),
+  /** "Use the backup": off, the provider above answers alone, and the backup's details stay for later. */
+  backupEnabled: flag(true),
   creativity: z.enum(Creativity).catch(Creativity.BALANCED),
   /** "Never invent experience" (SET-4). */
   strict: flag(true),

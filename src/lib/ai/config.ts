@@ -134,9 +134,15 @@ export function resolveBackupConfig(saved: SavedBackup, secret?: string): AiConf
   };
 }
 
-/** The backup provider's configuration right now, or null for none. */
+/** The backup provider's configuration right now, or null for none; also while it's switched off, for the section's model list and test. */
 export async function loadBackupConfig(): Promise<AiConfig | null> {
   return resolveBackupConfig(await loadSettings());
+}
+
+/** The backup that may answer right now: null for none, and while "Use the backup" is off. */
+export async function loadActiveBackupConfig(): Promise<AiConfig | null> {
+  const saved = await loadSettings();
+  return saved.backupEnabled ? resolveBackupConfig(saved) : null;
 }
 
 /**
@@ -193,9 +199,10 @@ function backupView(saved: Awaited<ReturnType<typeof loadSettings>>, config: AiC
           model: backupConfig.model ?? "",
           keyState: saved.backupApiKeyEnc ? apiKeyState(saved.backupApiKeyEnc) : "none",
           keyEnding: keyEnding(backupKey),
+          enabled: saved.backupEnabled,
         }
-      : { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null },
-    fallback: backupConfig ? fallbackStatus(fallbackKey(config, backupConfig)) : { until: null, reason: null },
+      : { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null, enabled: true },
+    fallback: backupConfig && saved.backupEnabled ? fallbackStatus(fallbackKey(config, backupConfig)) : { until: null, reason: null },
   };
 }
 

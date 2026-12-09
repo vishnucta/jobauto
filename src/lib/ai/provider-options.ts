@@ -218,6 +218,8 @@ export type BackupView = {
   model: string;
   keyState: KeyState;
   keyEnding: string | null;
+  /** "Use the backup": off keeps the details above, and the provider answers alone. */
+  enabled: boolean;
 };
 
 /**

@@ -174,7 +174,7 @@ describe("resolveBackupConfig (jobauto fork)", () => {
 });
 
 describe("getAiProvider with a backup (jobauto fork)", () => {
-  const primary = { provider: "GROQ", baseUrl: null, model: "openai/gpt-oss-120b", apiKeyEnc: encryptApiKey("gsk-primary") };
+  const primary = { provider: "GROQ", baseUrl: null, model: "openai/gpt-oss-120b", apiKeyEnc: encryptApiKey("gsk-primary"), backupEnabled: true };
 
   it("is the provider alone without a backup, still telling the busy pill", async () => {
     saved.settings = { ...primary, backupProvider: null };
@@ -189,6 +189,13 @@ describe("getAiProvider with a backup (jobauto fork)", () => {
     expect(ai).toBeInstanceOf(FallbackProvider);
     expect(ai.kind).toBe("GROQ");
     expect((ai as FallbackProvider).backup).toMatchObject({ kind: "ANTHROPIC", model: "claude-x" });
+  });
+
+  it("leaves out a backup that's switched off", async () => {
+    saved.settings = { ...primary, backupProvider: "ANTHROPIC", backupModel: "claude-x", backupApiKeyEnc: encryptApiKey("sk-backup"), backupEnabled: false };
+    const ai = await getAiProvider();
+    expect(ai).toBeInstanceOf(ThinkingProvider);
+    expect(ai.kind).toBe("GROQ");
   });
 
   it("leaves out a backup whose key can't be read", async () => {

@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Toggle } from "@/components/ui/toggle";
 import type { AiProvider } from "@/generated/prisma/enums";
 import { API_KEY_UNREADABLE, PROVIDER_OPTIONS, providerOption, type BackupView, type FallbackStatus } from "@/lib/ai/provider-options";
 import { cn } from "@/lib/cn";
 
-import { listBackupAiModels, saveBackupAiProvider, saveBackupApiKey, testBackupAiConnection } from "./actions";
+import { listBackupAiModels, saveBackupAiProvider, saveBackupApiKey, setBackupEnabled, testBackupAiConnection } from "./actions";
 
 const NONE = "";
 const OTHER_MODEL = "__other";
@@ -43,7 +44,14 @@ export function BackupProviderSection({ initial, fallback, primary }: { initial:
   const [otherModel, setOtherModel] = useState(false);
   const [models, setModels] = useState<{ loading: boolean; list: string[]; problem: string | null }>({ loading: Boolean(initial.provider), list: [], problem: null });
   const [test, setTest] = useState<Test>({ status: "untested" });
+  const [enabled, setEnabled] = useState(initial.enabled);
   const option = provider ? providerOption(provider) : null;
+
+  const switchBackup = async (next: boolean) => {
+    setEnabled(next);
+    const result = toastResult(await track(setBackupEnabled({ enabled: next })));
+    if (!result.ok) setEnabled(!next);
+  };
 
   const reloadModels = () => {
     setModels((current) => ({ ...current, loading: true }));
@@ -120,7 +128,21 @@ export function BackupProviderSection({ initial, fallback, primary }: { initial:
         </p>
       </div>
 
-      {provider && fallback.until && (
+      {provider && (
+        <Toggle
+          className="border-y border-line py-4"
+          label="Use the backup"
+          description={
+            enabled
+              ? "On: the backup answers when the provider above fails."
+              : "Off: the provider above answers alone, and a failure shows as an error. The backup's provider, model and key stay saved for when you switch it back on."
+          }
+          checked={enabled}
+          onCheckedChange={(next) => void switchBackup(next)}
+        />
+      )}
+
+      {provider && enabled && fallback.until && (
         <p role="status" className="rounded-control border border-warning-line bg-warning-surface px-4 py-3 text-control text-pretty text-warning">
           The backup is answering everything until {clock(fallback.until)}
           {fallback.reason ? `, because the provider above failed: ${fallback.reason}` : "."}

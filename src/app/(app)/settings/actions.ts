@@ -131,6 +131,12 @@ export const saveBackupApiKey = action(
   },
 );
 
+/** "Use the backup": on or off; off keeps its provider, model and key. */
+export const setBackupEnabled = action(z.object({ enabled: z.boolean() }), async ({ enabled }) => {
+  await saveSettings({ backupEnabled: enabled });
+  return { enabled };
+});
+
 /** The models the backup's server offers. */
 export const listBackupAiModels = action(z.object({}), () => availableBackupModels());
 

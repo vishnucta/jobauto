@@ -4,7 +4,7 @@ import { AiProvider } from "@/generated/prisma/enums";
 import { recordUsage } from "@/lib/usage-data";
 
 import { ThinkingProvider } from "./activity";
-import { loadAiConfig, loadBackupConfig, type AiConfig } from "./config";
+import { loadActiveBackupConfig, loadAiConfig, type AiConfig } from "./config";
 import { AiError } from "./errors";
 import { fallbackKey, FallbackProvider } from "./fallback";
 import { logServerWarning } from "@/lib/log";
@@ -51,7 +51,7 @@ export function createProvider(config: AiConfig): AIProvider {
 
 /**
  * The provider configured in Settings, or by the DOSSIER_AI_* variables,
- * with the backup from Settings behind it if there is one (jobauto fork,
+ * with the backup from Settings behind it if there is one and it's on (jobauto fork,
  * fallback.ts). A backup that can't be used (its key can't be read) is
  * left out, and the provider answers alone. Either way each call tells the
  * busy pill who is thinking (activity.ts).
@@ -59,7 +59,7 @@ export function createProvider(config: AiConfig): AIProvider {
 export async function getAiProvider(): Promise<AIProvider> {
   const config = await loadAiConfig();
   const primary = createProvider(config);
-  const backupConfig = await loadBackupConfig();
+  const backupConfig = await loadActiveBackupConfig();
   // Alone, it still tells the busy pill when it's thinking.
   if (!backupConfig) return new ThinkingProvider(primary);
   let backup: AIProvider;

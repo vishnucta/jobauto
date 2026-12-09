@@ -28,6 +28,7 @@ import {
   saveBackupAiProvider,
   saveBackupApiKey,
   testBackupAiConnection,
+  setBackupEnabled,
   saveScorer,
   saveOpenRouterScoringModel,
   saveScoringKey,
@@ -96,6 +97,25 @@ describe("the backup provider (jobauto fork)", () => {
   it("takes no key without a backup provider, and its test says so", async () => {
     expect(await saveBackupApiKey({ change: { action: "set", value: "sk-x" } })).toMatchObject({ ok: false, error: "Choose a backup provider first." });
     expect(await testBackupAiConnection({})).toEqual({ ok: true, data: { connected: false, message: "Choose a backup provider first." } });
+  });
+
+  it("switches the backup off and on, keeping its provider, model and key", async () => {
+    await saveBackupAiProvider({ provider: "ANTHROPIC", baseUrl: "", model: "claude-sonnet-5-5" });
+    await saveBackupApiKey({ change: { action: "set", value: "sk-ant-backup-key" } });
+    expect((await settings()).backupEnabled).toBe(true);
+    expect(await setBackupEnabled({ enabled: false })).toEqual({ ok: true, data: { enabled: false } });
+    const off = await settings();
+    expect(off).toMatchObject({ backupEnabled: false, backupProvider: "ANTHROPIC", backupModel: "claude-sonnet-5-5" });
+    expect(decryptApiKey(off.backupApiKeyEnc!)).toBe("sk-ant-backup-key");
+    await setBackupEnabled({ enabled: true });
+    expect((await settings()).backupEnabled).toBe(true);
+  });
+
+  it("is on again after None and a new backup", async () => {
+    await saveBackupAiProvider({ provider: "ANTHROPIC", baseUrl: "", model: "" });
+    await setBackupEnabled({ enabled: false });
+    await saveBackupAiProvider({ provider: null, baseUrl: "", model: "" });
+    expect((await settings()).backupEnabled).toBe(true);
   });
 
   it("tests the backup", async () => {

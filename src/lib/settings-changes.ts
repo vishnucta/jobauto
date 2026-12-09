@@ -129,7 +129,7 @@ export type BackupChoice = z.output<typeof backupChoiceSchema>;
 export async function saveBackupChoice({ provider, baseUrl, model }: BackupChoice): Promise<{ keyState: KeyState; keyEnding: string | null; keyRemoved: boolean }> {
   const current = await loadSettings();
   if (!provider) {
-    await saveSettings({ backupProvider: null, backupBaseUrl: null, backupModel: null, backupApiKeyEnc: null });
+    await saveSettings({ backupProvider: null, backupBaseUrl: null, backupModel: null, backupApiKeyEnc: null, backupEnabled: true });
     return { ...(await backupKeyView()), keyRemoved: false };
   }
   const keepsKey = current.backupProvider === provider && sameServer(provider, current.backupBaseUrl, baseUrl);

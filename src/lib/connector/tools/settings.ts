@@ -99,6 +99,7 @@ async function settingsView(profileId: string) {
       backup: ai.backup?.provider
         ? {
             provider_name: providerOption(ai.backup.provider).name,
+            switched_on: ai.backup.enabled,
             ai_model: ai.backup.model || null,
             api_key: ai.backup.keyState,
             answering_everything_until: ai.fallback?.until ?? null,

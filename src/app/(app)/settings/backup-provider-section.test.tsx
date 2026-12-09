@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BackupView } from "@/lib/ai/provider-options";
 
-import { listBackupAiModels, saveBackupAiProvider, saveBackupApiKey, testBackupAiConnection } from "./actions";
+import { listBackupAiModels, saveBackupAiProvider, saveBackupApiKey, setBackupEnabled, testBackupAiConnection } from "./actions";
 import { BackupProviderSection } from "./backup-provider-section";
 
 vi.mock("./actions", () => ({
@@ -12,10 +12,11 @@ vi.mock("./actions", () => ({
   saveBackupApiKey: vi.fn(),
   listBackupAiModels: vi.fn(),
   testBackupAiConnection: vi.fn(),
+  setBackupEnabled: vi.fn(),
 }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
-const none: BackupView = { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null };
+const none: BackupView = { provider: null, baseUrl: "", model: "", keyState: "none", keyEnding: null, enabled: true };
 const calm = { until: null, reason: null };
 const groq = { provider: "GROQ" as const, model: "openai/gpt-oss-120b" };
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   vi.mocked(saveBackupAiProvider).mockReset().mockResolvedValue({ ok: true, data: { keyState: "none", keyEnding: null } });
   vi.mocked(saveBackupApiKey).mockReset().mockResolvedValue({ ok: true, data: { keyState: "set", keyEnding: "9xyz" } });
   vi.mocked(listBackupAiModels).mockReset().mockResolvedValue({ ok: true, data: { models: ["claude-sonnet-5-5", "claude-haiku-5-5"], problem: null } });
+  vi.mocked(setBackupEnabled).mockReset().mockImplementation(async ({ enabled }) => ({ ok: true, data: { enabled } }));
   vi.mocked(testBackupAiConnection).mockReset().mockResolvedValue({ ok: true, data: { connected: true, model: "claude-sonnet-5-5", seconds: 2.1 } });
 });
 
@@ -81,5 +83,40 @@ describe("BackupProviderSection (jobauto fork)", () => {
       />,
     );
     expect(screen.getByText(/The backup is answering everything until 14:32:00, because the provider above failed: The AI provider is limiting requests/)).toBeInTheDocument();
+  });
+
+  it("switches the backup off and on, keeping its details", async () => {
+    const until = new Date(2026, 11, 9, 14, 32).toISOString();
+    render(
+      <BackupProviderSection
+        initial={{ ...none, provider: "ANTHROPIC", baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5-5", keyState: "set", keyEnding: "9xyz" }}
+        fallback={{ until, reason: null }}
+        primary={groq}
+      />,
+    );
+    const toggle = screen.getByRole("switch", { name: "Use the backup" });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(setBackupEnabled).toHaveBeenLastCalledWith({ enabled: false });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText(/the provider above answers alone/)).toBeInTheDocument();
+    expect(screen.queryByText(/The backup is answering everything until/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Backup model")).toHaveValue("claude-sonnet-5-5");
+    await userEvent.click(toggle);
+    expect(setBackupEnabled).toHaveBeenLastCalledWith({ enabled: true });
+    expect(toggle).toBeChecked();
+  });
+
+  it("puts the switch back when saving fails", async () => {
+    vi.mocked(setBackupEnabled).mockResolvedValue({ ok: false, error: "Couldn't save." });
+    render(<BackupProviderSection initial={{ ...none, provider: "ANTHROPIC", model: "claude-sonnet-5-5" }} fallback={calm} primary={groq} />);
+    const toggle = screen.getByRole("switch", { name: "Use the backup" });
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+  });
+
+  it("has no switch without a backup", () => {
+    render(<BackupProviderSection initial={none} fallback={calm} primary={groq} />);
+    expect(screen.queryByRole("switch", { name: "Use the backup" })).not.toBeInTheDocument();
   });
 });

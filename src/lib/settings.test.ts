@@ -39,6 +39,7 @@ describe("stored settings", () => {
       backupBaseUrl: null,
       backupModel: null,
       backupApiKeyEnc: null,
+      backupEnabled: true,
       creativity: "BALANCED",
       strict: true,
       showDiff: true,
