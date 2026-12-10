@@ -13,6 +13,7 @@ import {
   squeeze,
   unitsToMm,
   withoutSidebar,
+  contourPageCss,
 } from "./themes";
 
 const theme = (id: string) => BUILT_IN_THEMES.find((entry) => entry.id === id)!;
@@ -78,6 +79,17 @@ describe("layouts and colours", () => {
   it("names every built-in uniquely, with its own id", () => {
     expect(new Set(BUILT_IN_THEMES.map((theme) => theme.id)).size).toBe(BUILT_IN_THEMES.length);
     expect(new Set(BUILT_IN_THEMES.map((theme) => theme.name)).size).toBe(BUILT_IN_THEMES.length);
+  });
+});
+
+describe("contourPageCss", () => {
+  it("frames each printed page with the page box's border, the text keeping the theme's padding", () => {
+    // Regular: 50 × 54 units of padding; A4 is 0.328125 mm a unit.
+    expect(contourPageCss({ paddingY: 50, paddingX: 54 }, "A4")).toBe(
+      "@page framed { margin: 5.25mm; border: 0.788mm double #1d1c1a; padding: 10.369mm 11.681mm; }",
+    );
+    // Squeezed to fit, the text still keeps clear of the frame.
+    expect(contourPageCss({ paddingY: 10, paddingX: 10 }, "A4")).toContain("padding: 1.313mm 1.313mm;");
   });
 });
 

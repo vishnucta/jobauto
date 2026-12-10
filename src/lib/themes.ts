@@ -336,6 +336,22 @@ export function unitsToMm(units: number, paper: PaperSize): number {
   return Math.round(((units * PAPER_SIZES[paper].widthMm) / PAGE_WIDTH) * 1000) / 1000;
 }
 
+/** How far in from the paper's edge My Design's frame runs, and how thick it is, in page units (jobauto fork). */
+export const CONTOUR_FRAME = { inset: 16, width: 2.4 };
+
+/**
+ * The frame round every printed page of a career contour (My Design): the
+ * border of the page box itself, on the pages the resume names "framed".
+ * The text keeps the theme's padding from the paper's edge. A fixed element
+ * reaching into the page margins was cut off by Chromium and printed as
+ * lines through the text instead.
+ */
+export function contourPageCss(density: { paddingY: number; paddingX: number }, paper: PaperSize): string {
+  const mm = (units: number) => `${unitsToMm(units, paper)}mm`;
+  const inside = (padding: number) => mm(Math.max(padding - CONTOUR_FRAME.inset - CONTOUR_FRAME.width, 4));
+  return `@page framed { margin: ${mm(CONTOUR_FRAME.inset)}; border: ${mm(CONTOUR_FRAME.width)} double #1d1c1a; padding: ${inside(density.paddingY)} ${inside(density.paddingX)}; }`;
+}
+
 /**
  * CSS for printing a document: the paper size, the theme's page padding as
  * page margins (so every page gets it, not just the first and last), and the

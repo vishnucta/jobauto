@@ -683,6 +683,8 @@
   --band: #d9d9d9;
   --frame-inset: 16;
   position: relative;
+  /* Printed on pages with a frame round them (contourPageCss). */
+  page: framed;
 }
 
 .frame {
@@ -837,9 +839,8 @@
 }
 
 @media print {
-  /* Fixed, so it's drawn again on every page; the negative offsets reach out of the page's content into its margins. */
+  /* In print the page box draws the frame (contourPageCss): a fixed box reaching into the margins was cut off and printed as lines through the text. */
   .contour .frame {
-    position: fixed;
-    inset: calc(var(--u) * (var(--frame-inset) - var(--pad-y))) calc(var(--u) * (var(--frame-inset) - var(--pad-x)));
+    display: none;
   }
 }

@@ -5044,6 +5044,9 @@ exports[`ResumeDocument > renders the demo profile in My Design 1`] = `
   dir="ltr"
   style="--page-height: 905; --paper-width: 210; --paper-height: 297; --pad-y: 50; --pad-x: 54; --gap: 20; --item-gap: 10; --font-size: 10.5; --line-height: 1.5; --head-font: var(--script-fonts), var(--typeface-greek-sans), var(--typeface-inter); --body-font: var(--script-fonts), var(--typeface-greek-sans), var(--typeface-inter); --accent: #1f3a5f; --name-size: 25; --name-weight: 600; --heading-size: 9.5; --heading-weight: 600; --heading-transform: uppercase; --heading-tracking: .14em; --heading-rule: 0; --heading-padding: 0; --sidebar-width: 150; --sidebar-gap: 28;"
 >
+  <style>
+    @page framed { margin: 5.25mm; border: 0.788mm double #1d1c1a; padding: 10.369mm 11.681mm; }
+  </style>
   <div
     aria-hidden="true"
     class="_frame_fa1ef7"

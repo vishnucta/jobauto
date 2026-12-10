@@ -11,7 +11,7 @@ import type { ProfileData } from "@/lib/profile";
 import { resumeContent, type ResumeContent, type ResumeOptions, type ResumeRole } from "@/lib/resume-content";
 import { customKey, DEFAULT_SECTION_LAYOUT, inSidebar, sectionHeading, type SectionLayout, shownSections } from "@/lib/resume-sections";
 import { skillLine } from "@/lib/skill-groups";
-import { PHOTO_SHAPES, resolveTheme, type ThemeData } from "@/lib/themes";
+import { contourPageCss, PHOTO_SHAPES, resolveTheme, type ThemeData } from "@/lib/themes";
 
 import { Contact, ContactDetail, ContactLine, DocumentPage, DocumentSection, plainUnit, type UnitRenderer } from "./document-page";
 import styles from "./document.module.css";
@@ -348,8 +348,13 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
 
   return (
     <DocumentPage theme={resolved} paper={paper} lang={lang} dir={dir} label="Resume">
-      {/* The frame round each page: drawn here for print, on the sheets in the paged preview (document.module.css). */}
-      {contour && <div className={styles.frame} aria-hidden />}
+      {/* The frame round each page: the printed page's own border, and on the sheets in the paged preview (document.module.css), which looks for this marker. */}
+      {contour && (
+        <>
+          <style>{contourPageCss(resolved.density, paper)}</style>
+          <div className={styles.frame} aria-hidden />
+        </>
+      )}
       {contour ? (
         contourHeader
       ) : (
