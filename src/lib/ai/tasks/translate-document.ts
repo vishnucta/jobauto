@@ -3,9 +3,11 @@ import { z } from "zod";
 import { withOwnHeadings } from "@/lib/point-groups";
 import { DocumentKind } from "@/generated/prisma/enums";
 import type { Unit } from "@/lib/application-data";
+import { detectLanguageName, knownLanguage } from "@/lib/document-language";
 import { bulletLines, isBulletUnit, plainText } from "@/lib/unit-text";
 
-import { system, type Task } from "./prompt-parts";
+import type { AIProvider } from "../provider";
+import { system, type Task, type TaskOptions } from "./prompt-parts";
 
 export const TRANSLATE_DOCUMENT_VERSION = "translate-document@1";
 
@@ -30,12 +32,55 @@ export type TranslateInput = {
 export type Translation = { translated: { id: string; text: string }[]; missing: string[] };
 
 /**
+ * Whether a part came back clearly in another language than asked: some
+ * models return a role's points untouched and translate only its headings
+ * (jobauto fork). Text too short or too mixed to tell passes.
+ */
+function inOtherLanguage(text: string, target: string | undefined): boolean {
+  if (!target) return false;
+  const written = detectLanguageName(text);
+  return written !== undefined && written !== target;
+}
+
+/**
  * A document's parts written again in another language, the rest left alone
  * ("Rewrite in…"): the same facts in the same order and about the same
- * length, not a new draft. A part the model leaves out, or answers with
- * nothing, comes back in `missing` and stays as it was.
+ * length, not a new draft. A part that comes back clearly in another
+ * language is asked for once more; a part the model leaves out, answers with
+ * nothing, or still doesn't write in the language comes back in `missing`
+ * and stays as it was.
  */
 export const translateDocument: Task<TranslateInput, Translation> = async (provider, { kind, language, units }, options) => {
+  const target = knownLanguage(language)?.name;
+  let translated = await translateParts(provider, kind, language, units, options, null);
+  const stray = units.filter((unit) => translated.some((entry) => entry.id === unit.id && inOtherLanguage(entry.text, target) && inOtherLanguage(unit.text, target)));
+  if (stray.length > 0) {
+    let again: Translation["translated"] = [];
+    try {
+      again = await translateParts(provider, kind, language, stray, options, `Last time these parts came back untranslated. Write every line of each in ${language}, the sub-headings and every point.`);
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+    }
+    translated = translated
+      .map((entry) => again.find((retry) => retry.id === entry.id) ?? entry)
+      // Still not in the language: left as it was, and named, rather than passed off as rewritten.
+      .filter((entry) => !(stray.some((unit) => unit.id === entry.id) && inOtherLanguage(entry.text, target)));
+  }
+  return {
+    data: { translated, missing: units.filter((unit) => !translated.some((entry) => entry.id === unit.id)).map((unit) => unit.id) },
+    promptVersion: TRANSLATE_DOCUMENT_VERSION,
+  };
+};
+
+/** One request: the parts' texts in the language, cleaned up; a note goes with a second try. */
+async function translateParts(
+  provider: AIProvider,
+  kind: DocumentKind,
+  language: string,
+  units: Unit[],
+  options: TaskOptions,
+  note: string | null,
+): Promise<Translation["translated"]> {
   const what = DOCUMENT_NAMES[kind];
   const answer = await provider.complete({
     task: "translate-document",
@@ -54,7 +99,7 @@ export const translateDocument: Task<TranslateInput, Translation> = async (provi
     messages: [
       {
         role: "user",
-        content: `Write these parts of the ${what} in ${language}:\n${JSON.stringify(
+        content: `${note ? `${note}\n` : ""}Write these parts of the ${what} in ${language}:\n${JSON.stringify(
           units.map((unit) => ({ unitId: unit.id, part: unit.label, text: unit.text })),
           null,
           2,
@@ -76,8 +121,5 @@ export const translateDocument: Task<TranslateInput, Translation> = async (provi
     const text = isBulletUnit(part.unitId) ? withOwnHeadings(bulletLines(part.text), units.find((unit) => unit.id === part.unitId)?.text ?? "") : plainText(part.text).trim();
     if (text) translated.push({ id: part.unitId, text });
   }
-  return {
-    data: { translated, missing: units.filter((unit) => !translated.some((entry) => entry.id === unit.id)).map((unit) => unit.id) },
-    promptVersion: TRANSLATE_DOCUMENT_VERSION,
-  };
-};
+  return translated;
+}

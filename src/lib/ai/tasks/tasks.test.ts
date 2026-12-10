@@ -769,6 +769,45 @@ describe("translateDocument", () => {
     await translateDocument(email, { kind: "EMAIL", language: "Dutch", units: [parts[0]] }, options);
     expect(sent(email).system).toContain("candidate's application email again in Dutch");
   });
+
+  // Groq returned a role's points untouched and translated only its headings (jobauto fork).
+  const englishRole = {
+    id: "experience:e2",
+    label: "Northwind role",
+    text: "## Bank accounting\nManaged the daily reconciliations of the bank accounts in the system and resolved the differences with the teams\nWorked on the monthly report and the analysis of the ratings with the agencies",
+  };
+  const halfDone = "## Bankbuchhaltung\nManaged the daily reconciliations of the bank accounts in the system and resolved the differences with the teams\nWorked on the monthly report and the analysis of the ratings with the agencies";
+  const german = "## Bankbuchhaltung\nDie täglichen Abstimmungen der Bankkonten im System durchgeführt und die Differenzen mit den Teams geklärt\nAn dem monatlichen Bericht und der Analyse der Ratings mit den Agenturen gearbeitet";
+  const replies = (...answers: unknown[]) => new MockProvider({ reply: () => answers.shift() });
+
+  it("asks once more for a part that came back in English, and takes the German", async () => {
+    const provider = replies({ parts: [{ unitId: "experience:e2", text: halfDone }, { unitId: "skills", text: "Figma, Designsysteme" }] }, { parts: [{ unitId: "experience:e2", text: german }] });
+    const { data } = await translateDocument(provider, { kind: "RESUME", language: "German", units: [englishRole, parts[2]] }, options);
+    expect(data.translated).toEqual([
+      { id: "experience:e2", text: german },
+      { id: "skills", text: "Figma, Designsysteme" },
+    ]);
+    expect(data.missing).toEqual([]);
+    expect(provider.calls).toHaveLength(2);
+    expect(provider.calls[1].messages[0].content).toContain("came back untranslated");
+    // Only the stray part is asked for again.
+    expect(provider.calls[1].messages[0].content).not.toContain("Figma");
+  });
+
+  it("names a part still in English after that as left out, not rewritten", async () => {
+    const provider = replies({ parts: [{ unitId: "experience:e2", text: halfDone }] }, { parts: [{ unitId: "experience:e2", text: halfDone }] });
+    const { data } = await translateDocument(provider, { kind: "RESUME", language: "German", units: [englishRole] }, options);
+    expect(data.translated).toEqual([]);
+    expect(data.missing).toEqual(["experience:e2"]);
+  });
+
+  it("leaves a part that was already in the language, and short ones, as they came back", async () => {
+    const already = { ...englishRole, text: german };
+    const provider = replies({ parts: [{ unitId: "experience:e2", text: german }, { unitId: "skills", text: "Figma, Design systems" }] });
+    const { data } = await translateDocument(provider, { kind: "RESUME", language: "German", units: [already, parts[2]] }, options);
+    expect(data.missing).toEqual([]);
+    expect(provider.calls).toHaveLength(1);
+  });
 });
 
 describe("regenerateUnit", () => {
