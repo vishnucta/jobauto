@@ -1,4 +1,4 @@
-import { fieldLabel, lowFit, STILL_OPEN } from "@/lib/field-match";
+import { fieldLabel, STILL_OPEN } from "@/lib/field-match";
 import { libraryHref } from "@/lib/job-search/search";
 import { byBestFit, fitWords, passes, type Coverage } from "@/lib/posting-coverage";
 import type { TodayItem } from "@/lib/today";
@@ -6,10 +6,10 @@ import type { TodayItem } from "@/lib/today";
 // You may have missed (jobauto fork): she runs many searches, and a good
 // posting can slip through: found, but never opened, or opened once and then
 // left until it moved to the Archive. The dashboard's card lists those again,
-// and only the ones worth her time: in her own field (field-match.ts) or
-// scored with at least half of the requirements covered. The best score
-// comes first, so she sees which is worth opening; one about to leave
-// Positions says so. Nothing here reads the database (missed-data.ts does),
+// and only the ones with a good score: at least half of the requirements
+// covered. One that isn't scored yet stays out, in her field or not. The
+// best score comes first, so she sees which is worth opening; one about to
+// leave Positions says so. Nothing here reads the database (missed-data.ts does),
 // so the browser shares it.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -91,8 +91,8 @@ export function missedWhy(dates: MissedDates, archiveAfterDays: number, now: Dat
   return !opened && foundDays >= UNOPENED_AFTER_DAYS ? { why: "unopened", ...rest } : null;
 }
 
-/** Worth her time: in her field, or at least half of the requirements covered; never a scored low fit. */
-export const worthShowing = ({ inField, coverage }: Pick<MissedPosting, "inField" | "coverage">): boolean => (inField || passes(coverage, "half")) && !lowFit(coverage);
+/** Worth her time: a good score, at least half of the requirements covered. Not scored yet, or an ad with no requirements to check, stays out, in her field or not. */
+export const worthShowing = ({ coverage }: Pick<MissedPosting, "coverage">): boolean => passes(coverage, "half");
 
 /**
  * The best score first, as Positions' Best fit orders them: the larger share

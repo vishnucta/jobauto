@@ -67,16 +67,15 @@ describe("what was missed", () => {
 });
 
 describe("what is worth showing again", () => {
-  it("is a posting in her field, or one with at least half of the requirements covered", () => {
-    expect(worthShowing({ inField: true, coverage: cover(0, 0) })).toBe(true);
-    expect(worthShowing({ inField: false, coverage: cover(4, 8) })).toBe(true);
-    // Outside her field and never scored: nothing says it fits.
-    expect(worthShowing({ inField: false, coverage: cover(0, 0) })).toBe(false);
-    expect(worthShowing({ inField: false, coverage: cover(3, 8) })).toBe(false);
+  it("is a posting with a good score: at least half of the requirements covered", () => {
+    expect(worthShowing({ coverage: cover(4, 8) })).toBe(true);
+    expect(worthShowing({ coverage: cover(8, 8) })).toBe(true);
+    expect(worthShowing({ coverage: cover(3, 8) })).toBe(false);
   });
 
-  it("is never a scored low fit, in her field or not", () => {
-    expect(worthShowing({ inField: true, coverage: cover(3, 8) })).toBe(false);
+  it("is never one without a score, in her field or not", () => {
+    // Not scored yet, or an ad with no requirements to check.
+    expect(worthShowing({ coverage: cover(0, 0) })).toBe(false);
   });
 });
 

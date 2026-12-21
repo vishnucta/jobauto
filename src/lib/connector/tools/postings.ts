@@ -186,7 +186,7 @@ export function registerPostingTools({ server, linkTo, clientName = "" }: ToolCo
       description:
         "What Positions keeps, as its tabs show it: open postings (not dismissed), new ones, saved, applied for, dismissed, the Archive of postings left untouched, and the searches that found them, " +
         "with the posting_id and search_id values the other tools take. Without a view: saved, dismissed and searches. " +
-        "The view missed is the dashboard's You may have missed: postings in the user's field or with at least half of the requirements covered that were never opened, " +
+        "The view missed is the dashboard's You may have missed: postings with a good score (at least half of the requirements covered) that were never opened, " +
         "or left untouched and about to move to the Archive or in it already, the best score first; each says why it is there and links to the posting in Positions " +
         "(portal, covers, in_field, sort and profile don't apply to it). " +
         "With a search_id: the postings that search found, numbered, without asking the portals again.",
