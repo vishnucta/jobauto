@@ -196,6 +196,44 @@ describe("Positions through the Claude connector", () => {
     expect((await tool("list_postings", { view: "open", in_field: true })).json).toMatchObject({ open: { postings: [{ in_your_field: "In your field · low fit" }] } });
   });
 
+  it("lists what she may have missed, as the dashboard's card does, with why and a link to each posting (jobauto fork)", async () => {
+    await prisma().profile.update({ where: { id: TEST_PROFILE_ID }, data: { headline: "Regulatory Reporting Analyst" } });
+    await storeSearch([found("m1", "Transaction Reporting Analyst"), found("m2", "Product Designer"), found("m3", "EMIR Analyst")]);
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+    // Found six days ago and never opened; the third only today, so it isn't missed yet.
+    await prisma().posting.updateMany({ where: { externalId: { in: ["m1", "m2"] } }, data: { createdAt: ago(6), lastFoundAt: ago(6) } });
+    expect((await tool("list_postings", { view: "missed" })).json).toEqual({
+      missed: {
+        total: 1,
+        postings: [
+          expect.objectContaining({
+            posting_id: expect.any(String),
+            title: "Transaction Reporting Analyst",
+            in_your_field: "In your field (word match)",
+            new: true,
+            // The ad has no date, so it says to check it is still open, first.
+            why: "Check it is still open · Not scored yet · In your field (word match) · Not opened yet · found 6 days ago",
+            days_left: 24,
+            link: "https://dossier.example/jobs?show=new&focus=JSEARCH%3Am1",
+          }),
+        ],
+        link: "https://dossier.example/",
+      },
+    });
+    // In the Archive, it says so; at the same score, what is about to move there comes first, with a warning.
+    await prisma().posting.updateMany({ where: { externalId: "m1" }, data: { archivedAt: ago(2) } });
+    await prisma().posting.updateMany({ where: { externalId: "m3" }, data: { createdAt: ago(28), lastFoundAt: ago(28) } });
+    const { missed } = (await tool("list_postings", { view: "missed" })).json as unknown as { missed: { postings: Record<string, unknown>[] } };
+    expect(missed.postings.map((posting) => [posting.title, posting.why, posting.days_left, posting.link])).toEqual([
+      ["EMIR Analyst", "Moves to the Archive in 2 days · Check it is still open · Not scored yet · In your field (word match) · Not opened yet · found 28 days ago", 2, "https://dossier.example/jobs?show=new&focus=JSEARCH%3Am3"],
+      ["Transaction Reporting Analyst", "Check it is still open · Not scored yet · In your field (word match) · In the Archive for 2 days", undefined, "https://dossier.example/jobs?tab=archive&focus=JSEARCH%3Am1"],
+    ]);
+    expect((await tool("list_postings", { view: "missed", from: 2, limit: 1 })).json).toMatchObject({ missed: { total: 2, postings: [{ title: "Transaction Reporting Analyst" }] } });
+    // Scored, the one in the Archive has the better score, so it comes first.
+    await saveScore(found("m1", "Transaction Reporting Analyst"), halfCovered, "test", TEST_PROFILE_ID);
+    expect((await tool("list_postings", { view: "missed" })).json).toMatchObject({ missed: { postings: [{ title: "Transaction Reporting Analyst", fit: { covered: "1 of 2", fit: "Good fit" } }, { title: "EMIR Analyst" }] } });
+  });
+
   it("names the other places a posting is listed to apply at (jobauto fork, Keep every apply option)", async () => {
     await storeSearch([
       {

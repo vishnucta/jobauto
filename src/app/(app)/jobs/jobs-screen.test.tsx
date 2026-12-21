@@ -373,6 +373,20 @@ describe("the results", () => {
     renderScreen({ ...showing("saved", [posting("a", { state: saved }), posting("b", { state: saved })]) });
     expect(screen.getByRole("button", { name: /^Designer b/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: /^Designer a/ })).toHaveAttribute("aria-pressed", "false");
+    // Neither is new, so nothing is marked.
+    expect(markPostingsSeen).not.toHaveBeenCalled();
+  });
+
+  it("marks a new posting opened when it is opened by its key, as a click does (jobauto fork)", async () => {
+    url.search = "show=new&focus=JSEARCH%3Ab";
+    const fresh = { ...state, new: true };
+    renderScreen({ ...showing("new", [posting("a", { state: { ...fresh, postingId: "p-a" } }), posting("b", { state: { ...fresh, postingId: "p-b" } })]) });
+    expect(screen.getByRole("button", { name: /^Designer b/ })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(markPostingsSeen).toHaveBeenCalledWith({ postingIds: ["p-b"] }));
+    expect(markPostingsSeen).toHaveBeenCalledTimes(1);
+    // The one beside it stays new.
+    expect(within(screen.getByRole("button", { name: /^Designer a/ })).getByText("New")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: /^Designer b/ })).queryByText("New")).not.toBeInTheDocument();
   });
 
   it("starts an application from the selected posting (E14-8)", async () => {

@@ -174,6 +174,16 @@ export function PostingResults(props: PostingResultsProps) {
     setFocusSeen(focus);
     if (focused) setSelectedKey(focused);
   }
+  // Opened by its key, it is no longer new, as when she clicks it (jobauto fork): the dashboard's You may have missed opens postings this way.
+  const focusedNewId = (focused && props.postings.find((posting) => postingKey(posting) === focused && posting.state.new)?.state.postingId) || null;
+  const [focusOpened, setFocusOpened] = useState<string | null>(null);
+  if (focusedNewId && focusOpened !== focusedNewId) {
+    setFocusOpened(focusedNewId);
+    setPostings((list) => list.map((posting) => (postingKey(posting) === focused ? { ...posting, state: { ...posting.state, new: false } } : posting)));
+  }
+  useEffect(() => {
+    if (focusedNewId) void markPostingsSeen({ postingIds: [focusedNewId] });
+  }, [focusedNewId]);
   const selected = visible.find((posting) => postingKey(posting) === selectedKey) ?? visible[0] ?? null;
   const detail = useRef<HTMLElement>(null);
   const now = new Date(props.today);

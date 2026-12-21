@@ -66,7 +66,8 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const ids = foundSearchIds(filters.found);
   const oneSearch = ids?.length === 1 ? ids[0] : null;
   const [library, searches, foundSearch, opened, scoringOff, portalsOff, inField] = await Promise.all([
-    listLibrary(filters, { now }),
+    // A posting opened by its key (?focus=) is on the first page, however far down the list it is (jobauto fork).
+    listLibrary(filters, { now, focus: typeof params.focus === "string" ? params.focus.slice(0, 600) : null }),
     listSearches({ timeZone, now }),
     oneSearch ? loadSearch(oneSearch, { timeZone, now }) : null,
     loadProfile(profileId),

@@ -9,6 +9,7 @@ import { loadDashboard } from "@/lib/dashboard-data";
 import { noteDay, noteState } from "@/lib/daily-note";
 import { longDate } from "@/lib/dates";
 import { loadInsights, loadWeeklyProgress } from "@/lib/insights-data";
+import { loadMissed } from "@/lib/missed-data";
 import { dayPeriod, hourIn } from "@/lib/greeting";
 import { loadProfileName } from "@/lib/profile-data";
 import { loadSettings } from "@/lib/settings-data";
@@ -35,7 +36,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const now = new Date();
   const range = periodFromParam(param) ?? settings.dashboardPeriod;
   const replies = await waitingByApplication().catch(() => undefined);
-  const [figures, name, week, working, todaysThree, setup, scoringOff, withCalendar, field] = await Promise.all([
+  const [figures, name, week, working, todaysThree, setup, scoringOff, withCalendar, field, missed] = await Promise.all([
     loadDashboard({ period: range, quietDays: settings.quietDays, timeZone, replies }),
     loadProfileName(),
     loadWeeklyProgress(timeZone ?? "UTC", now),
@@ -47,6 +48,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
     calendarWanted(now),
     // Her own field this week (jobauto fork): null while no profile is in it.
     loadFieldWeek(timeZone ?? "UTC", now),
+    // Good postings she never opened, or left untouched (jobauto fork, missed.ts).
+    loadMissed(now),
   ]);
   return (
     <Dashboard
@@ -64,6 +67,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
       setup={setup}
       scoringOff={scoringOff}
       field={field}
+      missed={missed}
       calendar={
         withCalendar ? (
           <Suspense fallback={<CalendarSkeleton />}>

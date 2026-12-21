@@ -26,6 +26,8 @@ import { searchChips, searchWords } from "@/lib/job-search/suggestions";
 import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { scoreJobKey, scorePostingJob } from "@/lib/jobs/score-posting";
 import { listLibrary, markAllSeen, markSeen, splitPosting } from "@/lib/library";
+import { missedHref, missedLine } from "@/lib/missed";
+import { readMissed } from "@/lib/missed-data";
 import { COVERS, coverageOf } from "@/lib/posting-coverage";
 import { addClientSearch, listSearches, loadSearch, removeSearch, type KnownJob } from "@/lib/posting-searches";
 import { dismissPosting, foundFromPosting, postingStates, savePosting, unmarkPosting } from "@/lib/postings";
@@ -49,8 +51,8 @@ import { chooseProfile, failure, hasMore, herGerman, portalProblems, postingLine
 // button does. The fork's Saved, Dismissed and Past searches tabs and its
 // From filter are Positions' Show and Portal filters now.
 
-/** What list_postings lists: Positions' Show tabs, the Archive, and the searches that found them ("Found by"). */
-const LISTS = ["open", "new", "saved", "applied", "dismissed", "archive", "searches"] as const;
+/** What list_postings lists: Positions' Show tabs, the Archive, the searches that found them ("Found by"), and the dashboard's You may have missed (missed.ts). */
+const LISTS = ["open", "new", "saved", "applied", "dismissed", "archive", "searches", "missed"] as const;
 type List = (typeof LISTS)[number];
 /** Listed without a view: as Find jobs' three lists were. */
 const DEFAULT_LISTS: readonly List[] = ["saved", "dismissed", "searches"];
@@ -184,9 +186,12 @@ export function registerPostingTools({ server, linkTo, clientName = "" }: ToolCo
       description:
         "What Positions keeps, as its tabs show it: open postings (not dismissed), new ones, saved, applied for, dismissed, the Archive of postings left untouched, and the searches that found them, " +
         "with the posting_id and search_id values the other tools take. Without a view: saved, dismissed and searches. " +
+        "The view missed is the dashboard's You may have missed: postings in the user's field or with at least half of the requirements covered that were never opened, " +
+        "or left untouched and about to move to the Archive or in it already, the best score first; each says why it is there and links to the posting in Positions " +
+        "(portal, covers, in_field, sort and profile don't apply to it). " +
         "With a search_id: the postings that search found, numbered, without asking the portals again.",
       inputSchema: z.object({
-        view: z.enum(LISTS).optional().describe("Only this list: open, new, saved, applied, dismissed, archive or searches"),
+        view: z.enum(LISTS).optional().describe("Only this list: open, new, saved, applied, dismissed, archive, searches or missed"),
         portal: sourceIdSchema
           .optional()
           .describe(
@@ -247,6 +252,23 @@ export function registerPostingTools({ server, linkTo, clientName = "" }: ToolCo
               })),
           );
           answer.searches = { total: searches.length, searches: searches.slice(start, start + take), link: linkTo(libraryHref({ portal })) };
+        } else if (list === "missed") {
+          // The dashboard's card (missed.ts), in its order: its own rules pick them, not the filters.
+          const [missed, german, inField] = await Promise.all([readMissed(), herGerman(), hasFieldProfile()]);
+          answer.missed = {
+            total: missed.length,
+            postings: missed.slice(start, start + take).map(({ posting, missed: entry }) => {
+              const { parts, warnings } = missedLine(entry);
+              return {
+                ...keptLine(posting, german, inField),
+                why: [...warnings, ...parts].join(" · "),
+                // Whole days before it moves to the Archive; none once it is there.
+                days_left: entry.daysLeft ?? undefined,
+                link: linkTo(missedHref(entry)),
+              };
+            }),
+            link: linkTo("/"),
+          };
         } else {
           const filters: LibraryFilters = {
             ...DEFAULT_FILTERS,

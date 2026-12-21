@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DashboardFigures } from "@/lib/dashboard";
 
+import type { MissedPosting } from "@/lib/missed";
 import type { TodayItem } from "@/lib/today";
 
 import { prepareFieldPosting, rememberQuietDays, rememberWeeklyTarget } from "./actions";
@@ -17,6 +18,8 @@ vi.mock("./actions", () => ({
   rememberQuietDays: vi.fn(async () => ({ ok: true, data: null })),
   rememberWeeklyTarget: vi.fn(async () => ({ ok: true, data: null })),
   prepareFieldPosting: vi.fn(async () => ({ ok: true, data: { jobId: "job-2", applicationId: null } })),
+  dismissMissedPosting: vi.fn(),
+  restoreMissedPosting: vi.fn(),
 }));
 vi.mock("./agent/actions", () => ({ prepareAgentDraft: vi.fn(async () => ({ ok: true, data: { jobId: "job-1", applicationId: null } })) }));
 vi.mock("@/hooks/use-job", () => ({ useJob: () => ({ step: "Writing your cover letter" }) }));
@@ -274,6 +277,49 @@ describe("Her own field (jobauto fork, Niche first)", () => {
     // No profile in the field: no line.
     rerender(<Dashboard {...props} field={null} />);
     expect(screen.queryByText(/^In your field this week:/)).not.toBeInTheDocument();
+  });
+});
+
+describe("You may have missed (jobauto fork)", () => {
+  const missed = (id: string, extra: Partial<MissedPosting> = {}): MissedPosting => ({
+    postingId: id,
+    key: `JSEARCH:${id}`,
+    candidateId: null,
+    title: "EMIR Analyst",
+    company: `Employer ${id}`,
+    coverage: { hit: 0, total: 0, mustMissing: 0 },
+    inField: true,
+    why: "unopened",
+    opened: false,
+    daysLeft: 20,
+    foundDays: 6,
+    archivedDays: null,
+    foundAgain: false,
+    searches: 1,
+    stale: false,
+    jobId: null,
+    ...extra,
+  });
+
+  it("lists them under Do today, across both zones, and only while there are some", () => {
+    const { rerender } = render(<Dashboard {...props} missed={[missed("a"), missed("b")]} />);
+    const card = screen.getByRole("region", { name: "You may have missed" });
+    expect(card).toHaveClass("col-span-full");
+    expect(within(card).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("region", { name: "Do today" }).compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    rerender(<Dashboard {...props} missed={[]} />);
+    expect(screen.queryByRole("region", { name: "You may have missed" })).not.toBeInTheDocument();
+    rerender(<Dashboard {...props} />);
+    expect(screen.queryByRole("region", { name: "You may have missed" })).not.toBeInTheDocument();
+  });
+
+  it("leaves out a posting Do today lists already", () => {
+    const three: TodayItem[] = [{ kind: "field", postingId: "a", title: "EMIR Analyst", company: "Employer a", coverage: { hit: 0, total: 0, mustMissing: 0 }, url: "https://jobs.example/a", jobId: null, stale: false }];
+    render(<Dashboard {...props} todaysThree={three} missed={[missed("a"), missed("b")]} />);
+    const card = screen.getByRole("region", { name: "You may have missed" });
+    expect(within(card).getAllByRole("listitem")).toHaveLength(1);
+    expect(card).toHaveTextContent("Employer b");
+    expect(within(screen.getByRole("region", { name: "Do today" })).getByText("Employer a")).toBeInTheDocument();
   });
 });
 

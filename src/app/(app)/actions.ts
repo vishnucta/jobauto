@@ -6,6 +6,7 @@ import { action, ActionError } from "@/lib/action";
 import { isAiUsable } from "@/lib/ai/config";
 import { hideNote, writeNote } from "@/lib/daily-note";
 import { prepareKept } from "@/lib/jobs/prepare-application";
+import { dismissMissed, restoreMissed } from "@/lib/missed-data";
 import { saveSettings } from "@/lib/settings-data";
 import { userTimeZone } from "@/lib/time-zone";
 
@@ -24,6 +25,27 @@ export const prepareFieldPosting = action(z.object({ postingId: z.string().min(1
   if (!(await isAiUsable())) throw new ActionError("Set up an AI provider in Settings → AI provider first, or open the posting and start the application step by step.");
   return prepareKept(postingId);
 });
+
+const postingId = z.string().min(1).max(100);
+
+/**
+ * Dismiss on You may have missed (missed.ts, jobauto fork): as Positions'
+ * Dismiss, so no search brings it back. Answers with what Undo puts back.
+ */
+export const dismissMissedPosting = action(z.object({ postingId }), async ({ postingId }) => {
+  const before = await dismissMissed(postingId);
+  if (!before) throw new ActionError("That posting is no longer kept.");
+  return before;
+});
+
+/** Undo of that Dismiss: back in Positions or the Archive, as it was. */
+export const restoreMissedPosting = action(
+  z.object({ postingId, seenAt: z.iso.datetime().nullable(), archivedAt: z.iso.datetime().nullable(), description: z.string().max(100_000), complete: z.boolean() }),
+  async ({ postingId, ...before }) => {
+    if (!(await restoreMissed(postingId, before))) throw new ActionError("That posting couldn't be brought back. Look for it in Positions, under Dismissed.");
+    return null;
+  },
+);
 
 /** Days without news before Needs you suggests a follow-up (E9-9). */
 export const rememberQuietDays = action(z.object({ days: z.number().int().min(1).max(60) }), async ({ days }) => {

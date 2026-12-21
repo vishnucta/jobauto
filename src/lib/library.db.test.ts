@@ -130,6 +130,24 @@ describe("the positions library (E22-5)", () => {
     expect([rest.postings.length, rest.more]).toEqual([5, false]);
   });
 
+  it("runs the first page on, in whole pages, to a posting opened by its key (jobauto fork)", async () => {
+    const run = await search();
+    await keepFound(run.id, "JSEARCH", Array.from({ length: 120 }, (_, index) => posting(`p${index}`)), { now });
+    const order = [...(await listLibrary(DEFAULT_FILTERS, { now })).postings, ...(await listLibrary(DEFAULT_FILTERS, { now, offset: 50 })).postings, ...(await listLibrary(DEFAULT_FILTERS, { now, offset: 100 })).postings];
+    const key = (index: number) => `JSEARCH:${order[index].externalId}`;
+    // On the first page already, or not in the list: the page is as it was.
+    expect((await listLibrary(DEFAULT_FILTERS, { now, focus: key(7) })).postings).toHaveLength(50);
+    expect((await listLibrary(DEFAULT_FILTERS, { now, focus: "JSEARCH:gone" })).postings).toHaveLength(50);
+    // Further down: every page up to its own, so Show more goes on from there.
+    const second = await listLibrary(DEFAULT_FILTERS, { now, focus: key(52) });
+    expect([second.postings.length, second.total, second.more]).toEqual([100, 120, true]);
+    expect(ids(second.postings)).toEqual(ids(order.slice(0, 100)));
+    const last = await listLibrary(DEFAULT_FILTERS, { now, focus: key(119) });
+    expect([last.postings.length, last.more]).toEqual([120, false]);
+    // Only the first page runs on.
+    expect((await listLibrary(DEFAULT_FILTERS, { now, offset: 50, focus: key(119) })).postings).toHaveLength(50);
+  });
+
   it("marks one or all as seen, and a posting found again isn't new again", async () => {
     const run = await search();
     await keepFound(run.id, "JSEARCH", [posting("a"), posting("b")], { now });

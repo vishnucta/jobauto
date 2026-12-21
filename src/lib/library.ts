@@ -256,14 +256,19 @@ function whereOf(filters: LibraryFilters, now: Date): Prisma.PostingWhereInput {
  * search's postings in the order it found them; Saved and Dismissed by when.
  * Score and "applied for" (which also counts an application made from the
  * same link) are known only with each posting's state, so they're filtered
- * after reading.
+ * after reading. With `focus`, a posting's key (?focus=, which Jump to and
+ * the dashboard's You may have missed open a posting by), the first page
+ * runs on in whole pages until it holds that posting, so one far down the
+ * list still opens (jobauto fork).
  */
 export async function listLibrary(
   filters: LibraryFilters,
-  { now = new Date(), offset = 0, db = prisma }: { now?: Date; offset?: number; db?: Db } = {},
+  { now = new Date(), offset = 0, focus, db = prisma }: { now?: Date; offset?: number; focus?: string | null; db?: Db } = {},
 ): Promise<{ postings: ShownPosting[]; total: number; more: boolean }> {
   const shown = await readLibrary(filters, now, db);
-  return { postings: shown.slice(offset, offset + LIBRARY_PAGE), total: shown.length, more: offset + LIBRARY_PAGE < shown.length };
+  const at = focus && offset === 0 ? shown.findIndex((posting) => postingKey(posting) === focus) : -1;
+  const end = at >= LIBRARY_PAGE ? Math.ceil((at + 1) / LIBRARY_PAGE) * LIBRARY_PAGE : offset + LIBRARY_PAGE;
+  return { postings: shown.slice(offset, end), total: shown.length, more: end < shown.length };
 }
 
 /** Every posting the filters show, in order, with its state. */

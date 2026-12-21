@@ -6,6 +6,7 @@ import { DEFAULT_QUIET_DAYS, type DashboardFigures, type DashboardPeriod } from 
 import { doToday, doTodaySummary } from "@/lib/do-today";
 import { fieldWeekLine } from "@/lib/field-match";
 import type { DayPeriod } from "@/lib/greeting";
+import { missedWithout, type MissedPosting } from "@/lib/missed";
 import type { SetupStep } from "@/lib/setup-checklist";
 import type { TodayItem } from "@/lib/today";
 import { SHOW_WORKING_FROM, type Insights } from "@/lib/insights";
@@ -17,6 +18,7 @@ import { ActivityChart } from "./activity-chart";
 import { DailyNote, type DailyNoteValue } from "./daily-note";
 import { DoToday } from "./do-today";
 import { FunnelChart } from "./funnel-chart";
+import { MissedCard } from "./missed-card";
 import { Greeting } from "./greeting";
 import { PeriodControl, PeriodProvider, PeriodScoped } from "./period-filter";
 import { WeeklyTarget } from "./weekly-target";
@@ -30,7 +32,8 @@ const card = "flex flex-col rounded-panel border border-line-card bg-card";
  * The dashboard (DSH-1 to DSH-6, laid out as the UI refresh's 2a, E28-1): a
  * header with today's date, the greeting and what needs the user this week;
  * then Do today (jobauto fork: Needs you and Today's three in one list) and
- * Start here across the page; then two zones. On the left, "Your search so
+ * Start here across the page, with You may have missed (jobauto fork) under
+ * Do today while there is something in it; then two zones. On the left, "Your search so
  * far", which the period scopes: the funnel and week by week (Where things
  * stand, which repeated the sidebar's counts, is gone in the fork). On the
  * right, this week, which it doesn't: the weekly target (jobauto fork) and
@@ -54,6 +57,7 @@ export function Dashboard({
   setup,
   scoringOff = null,
   field = null,
+  missed = [],
 }: {
   figures: DashboardFigures;
   firstName: string;
@@ -82,10 +86,14 @@ export function Dashboard({
   scoringOff?: ScoringOffNotice | null;
   /** This week's postings in her field, and how many she applied to (field-data.ts, jobauto fork); null while no profile is in the field. */
   field?: { found: number; applied: number } | null;
+  /** Good postings she never opened, or left untouched (missed.ts, jobauto fork); missing in older callers. */
+  missed?: MissedPosting[];
 }) {
   const { sent, heardBack } = figures.overall;
   // Needs you and Today's three, each thing once (do-today.ts, jobauto fork).
   const rows = doToday(empty ? [] : figures.needsYou, todaysThree ?? []);
+  // What Do today lists already shows once, there.
+  const overlooked = missedWithout(missed, todaysThree ?? []);
   return (
     <>
       <header className="-mx-px bg-paper pt-2">
@@ -121,6 +129,8 @@ export function Dashboard({
               </Link>
             </p>
           )}
+          {/* You may have missed (jobauto fork, missed.ts): good postings never opened, or left until the Archive. */}
+          {overlooked.length > 0 && <MissedCard postings={overlooked} />}
           {setup && <SetupCard steps={setup} />}
           {empty ? (
             <Welcome />

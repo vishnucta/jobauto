@@ -178,8 +178,11 @@ function AgentRow({ item }: { item: Exclude<TodayItem, { kind: "finish" | "field
   );
 }
 
-/** Prepare: the job agent writes the draft for this match, as on the Agent screen; for a posting in her field, as Prepare it for me on Positions. */
-function PrepareButton({ item }: { item: Extract<TodayItem, { kind: "prepare" | "field" }> }) {
+/**
+ * Prepare: the job agent writes the draft for this match, as on the Agent screen; for a posting in her field, as Prepare it for me on Positions.
+ * You may have missed (missed-card.tsx) uses it too, without a link of its own: its row has one.
+ */
+export function PrepareButton({ item }: { item: Extract<TodayItem, { kind: "prepare" | "field" }> }) {
   const router = useRouter();
   const [jobId, setJobId] = useState(item.jobId);
   const [starting, startTransition] = useTransition();
