@@ -62,6 +62,9 @@ describe("InboxScreen (E15-3)", () => {
     const rejections = screen.getByRole("region", { name: "Rejections" });
     expect(within(rejections).getAllByRole("link")).toHaveLength(1);
     expect(rejections).toHaveTextContent("Won't go ahead.");
+    // "Rejection" in red; other kinds keep their usual colour.
+    expect(within(rejections).getByText("Rejection")).toHaveClass("text-danger");
+    expect(within(positive).getByText("Interview invite")).not.toHaveClass("text-danger");
     // The rest once each, without what's shown above; the ones still waiting first.
     const rest = screen.getByRole("region", { name: "Everything else" });
     expect(within(rest).getAllByRole("link").map((link) => link.textContent)).toEqual([expect.stringContaining("Says the saved job is still open."), expect.stringContaining("Confirms they got it.")]);
