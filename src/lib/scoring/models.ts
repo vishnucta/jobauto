@@ -1,8 +1,11 @@
 import "server-only";
 
+import { AiProvider } from "@/generated/prisma/enums";
 import { AiError, createProvider, getAiProvider } from "@/lib/ai";
+import { ThinkingProvider } from "@/lib/ai/activity";
 import { OpenAICompatibleProvider } from "@/lib/ai/providers/openai-compatible";
-import { isAiConfigured, loadAiConfig } from "@/lib/ai/config";
+import { isAiConfigured, loadAiConfigFor } from "@/lib/ai/config";
+import { loadSettings } from "@/lib/settings-data";
 import { loadTaskOptions } from "@/lib/ai/task-options";
 import { scorePosting } from "@/lib/ai/tasks";
 import { recordUsage } from "@/lib/usage-data";
@@ -34,6 +37,8 @@ export type ScoringModel = {
 
 const AI_PROVIDER_MISSING = "Choose an AI provider in Settings → AI provider first.";
 
+const KEY_NEEDED: ReadonlySet<AiProvider> = new Set([AiProvider.ANTHROPIC, AiProvider.MISTRAL, AiProvider.GROQ, AiProvider.DEEPSEEK, AiProvider.GEMINI, AiProvider.NVIDIA]);
+
 /** OpenRouter's API; the AI provider's rules for it (servers.ts) ask its model companies not to keep or train on what they're sent. */
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 const OPENROUTER_TIMEOUT_MS = 120_000;
@@ -54,17 +59,34 @@ function requireKey(config: ScoringConfig, scorer: Scorer): string {
 
 export const SCORING_MODELS: Record<Scorer, ScoringModel> = {
   AI: {
-    problem: async () => ((await isAiConfigured()) ? null : AI_PROVIDER_MISSING),
+    problem: async () => {
+      // The separate scoring provider (public issue 170) needs no main provider.
+      if (!(await loadSettings()).scoringProvider) return (await isAiConfigured()) ? null : AI_PROVIDER_MISSING;
+      const config = await loadAiConfigFor("scoring");
+      if (config.apiKeyProblem) return config.apiKeyProblem;
+      if (!config.model) return "Choose a model for scoring in Settings → AI provider first.";
+      // The hosted providers that always need a key, the jobauto fork's among them (as isAiUsable has them).
+      const needsKey = KEY_NEEDED.has(config.provider);
+      return needsKey && !config.apiKey ? "Enter the scoring provider's API key in Settings → AI provider first." : null;
+    },
     async load() {
-      if (!(await isAiConfigured())) throw AiError.config(AI_PROVIDER_MISSING);
-      const [provider, options] = await Promise.all([getAiProvider(), loadTaskOptions()]);
+      // With a provider of its own (E37-6), scoring needs no main one; without, it's the main provider, as everything else uses it.
+      const own = Boolean((await loadSettings()).scoringProvider);
+      if (!own && !(await isAiConfigured())) throw AiError.config(AI_PROVIDER_MISSING);
+      // Its own provider is built as the main one is (createProvider), and tells the busy pill who is thinking
+      // (jobauto fork, activity.ts). It answers alone: the backup and its retries stand behind the main provider only,
+      // as fallback.ts keeps one state for one pair.
+      const [provider, options] = await Promise.all([
+        own ? loadAiConfigFor("scoring").then((config) => new ThinkingProvider(createProvider(config))) : getAiProvider(),
+        loadTaskOptions(),
+      ]);
       return async (posting, profile, signal) => {
         const { data, promptVersion } = await scorePosting(provider, { posting, lines: postingLines(posting.description), profile }, { ...options, signal });
         return { answers: data, scoredWith: promptVersion };
       };
     },
     async test(_config, timeoutMs) {
-      const config = await loadAiConfig();
+      const config = await loadAiConfigFor("scoring");
       const { model } = await createProvider({ ...config, timeoutMs: Math.min(config.timeoutMs, timeoutMs) }).test();
       return { model };
     },

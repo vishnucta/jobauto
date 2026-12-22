@@ -4,7 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { DocumentKind } from "@/generated/prisma/enums";
 import { ActionError } from "@/lib/action";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
-import { readFrozenCopy } from "@/lib/frozen-copy";
+import { readFrozenCopy, sentWith } from "@/lib/frozen-copy";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 import { THEME_FIELDS } from "@/lib/theme-data";
@@ -44,8 +44,9 @@ export async function setDocumentLook(applicationId: string, { themeId, showPhot
       data: { themeId },
     });
     // A sent resume is drawn in the theme it was sent with, until it's given another here (#299).
+    // One with a copy of its profile only because a part was changed by hand (E36-4) keeps its theme live, as any draft does.
     const copy = readFrozenCopy(application.frozen);
-    if (copy) {
+    if (copy && sentWith(copy)) {
       const theme = await prisma.theme.findUniqueOrThrow({ where: { id: themeId }, select: THEME_FIELDS });
       await prisma.application.update({ where: { id: applicationId }, data: { frozen: { ...copy, themes: { RESUME: theme, COVER_LETTER: theme } } as unknown as Prisma.InputJsonValue } });
     }

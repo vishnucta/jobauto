@@ -5,10 +5,11 @@ import { formatDateTime } from "@/lib/dates";
 import { loadJobSearchConfig } from "@/lib/job-search/config";
 import { postedAgo } from "@/lib/job-search/search";
 import { sourceInfo } from "@/lib/job-search/sources";
-import { breakdownOf } from "@/lib/fit";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 import { lastKnownTimeZone } from "@/lib/time-zone";
+import { breakdownOf, isOlderScore } from "@/lib/fit";
+import { fitEstimateOf, type FitEstimate } from "@/lib/fit-estimate";
 import { byBestFit, COVERS_LABELS, passes, type Covers, type Coverage } from "@/lib/posting-coverage";
 import { agentCoversOf, type AgentSearchRun } from "@/lib/settings";
 
@@ -39,6 +40,8 @@ export type AgentCandidateView = {
   url: string;
   /** Its best profile's coverage (E32-2). */
   coverage: Coverage;
+  /** Its fit estimate out of 100, with what it adds up from (#530); null for a score the engine didn't add up. */
+  estimate: FitEstimate | null;
   reasons: string[];
   redFlags: string[];
   /** Why the last try at a draft failed. */
@@ -117,6 +120,30 @@ async function scoredAnew(candidates: readonly { source: string; externalId: str
   return new Set(scores.filter((score) => breakdownOf(score.breakdown) !== null).map((score) => `${score.source}:${score.externalId}`));
 }
 
+/**
+ * Each candidate's fit estimate (#530), from its posting's score as Positions keeps it: the one the candidate kept,
+ * which is its best. A candidate keeps only lines, so the breakdown is read there. None for a score the engine didn't
+ * add up, or one from before it.
+ */
+async function candidateEstimates(candidates: readonly { source: string; externalId: string; score: number }[]): Promise<Map<string, FitEstimate>> {
+  if (candidates.length === 0) return new Map();
+  const rows = await prisma.postingScore.findMany({
+    where: { OR: candidates.map(({ source, externalId }) => ({ source, externalId })) },
+    select: { source: true, externalId: true, score: true, scoredWith: true, breakdown: true },
+  });
+  const kept = new Map(candidates.map((candidate) => [`${candidate.source}:${candidate.externalId}`, candidate.score]));
+  const estimates = new Map<string, FitEstimate>();
+  for (const row of rows.toSorted((a, b) => b.score - a.score)) {
+    const key = `${row.source}:${row.externalId}`;
+    if (estimates.has(key)) continue;
+    // The candidate's own score, or the best when none matches it (a profile scored again since).
+    const own = rows.find((other) => `${other.source}:${other.externalId}` === key && other.score === kept.get(key)) ?? row;
+    const estimate = fitEstimateOf({ score: own.score, breakdown: breakdownOf(own.breakdown), older: isOlderScore(own.scoredWith) });
+    if (estimate) estimates.set(key, estimate);
+  }
+  return estimates;
+}
+
 export async function loadAgentView(now = new Date()): Promise<AgentView> {
   const withSearches = { searches: { orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }], select: { searchId: true, searchName: true } } };
   const [settings, timeZone, candidates, scored, skippedRows, draftJobs, runJobs, searches, config] = await Promise.all([
@@ -147,6 +174,7 @@ export async function loadAgentView(now = new Date()): Promise<AgentView> {
     for (const run of settings.agentRuns) if (run.message === null) run.message = interruptedRunMessage(run);
   }
   const draftJob = new Map(draftJobs.map((job) => [job.key?.replace(/^agent-candidate:/, ""), job.id]));
+  const estimates = await candidateEstimates([...candidates, ...scored]);
 
   const setupProblem = await agentSetupProblem();
   const anew = await scoredAnew([...candidates, ...scored]);
@@ -166,6 +194,7 @@ export async function loadAgentView(now = new Date()): Promise<AgentView> {
     source: candidate.source,
     url: candidate.url,
     coverage: candidateCoverage(candidate),
+    estimate: estimates.get(`${candidate.source}:${candidate.externalId}`) ?? null,
     reasons: stringsOf(candidate.reasons),
     redFlags: stringsOf(candidate.redFlags),
     error: candidate.error,

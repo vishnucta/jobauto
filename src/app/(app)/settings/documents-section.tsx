@@ -33,6 +33,7 @@ export type DocumentSettings = {
   includeRefs: boolean;
   /** With the posting's language: German only when the job needs German you have; missing in older callers. */
   germanOnlyWhenFit?: boolean;
+  entrySkills: boolean;
   documentsToWrite: DocumentsToWrite;
 };
 
@@ -233,6 +234,13 @@ export function DocumentsSection({
             onCheckedChange={(germanOnlyWhenFit) => change({ germanOnlyWhenFit })}
           />
         )}
+        <Toggle
+          className="border-t border-line-card py-4"
+          label="Show each entry's skills"
+          description="The “Skills · …” line under a role or a project, with the skills you linked to it. A resume can differ: its Sections say so. Resumes you've sent stay as they were."
+          checked={settings.entrySkills}
+          onCheckedChange={(entrySkills) => change({ entrySkills })}
+        />
       </Card>
 
       <AnlagenCard initial={attachments} />

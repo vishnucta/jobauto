@@ -6,6 +6,7 @@ import { z } from "zod";
 import { CustomSectionCountsAs, CustomSectionFormat, LanguageLevel } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { prisma } from "@/lib/prisma";
+import { LINK_LABEL_MAX, LINK_URL_MAX, MAX_LINKS } from "@/lib/profile";
 import { linkSkillToRoles } from "@/lib/match-skills";
 import { findOrCreateSkill } from "@/lib/profile-entries";
 import { applyProfileImportJob, discardProfileImports } from "@/lib/jobs/import-profile";
@@ -67,15 +68,15 @@ export const saveBasics = action(
     email: text(320),
     phone: text(60),
     dob: z.union([z.literal(""), z.iso.date()]),
-    website: text(500),
     street: text(200),
     houseNumber: text(20),
     postalCode: text(20),
     city: text(120),
     country: text(120),
-    linkedin: text(500),
     summary: text(5000),
     showAge: z.boolean(),
+    // Each with a label and an address (E36-1); one without an address isn't kept.
+    links: z.array(z.object({ label: text(LINK_LABEL_MAX), url: text(LINK_URL_MAX) })).max(MAX_LINKS),
   }),
   async ({ profileId, ...basics }) => {
     const { nameChanged } = await saveBasicsFields(profileId, basics);

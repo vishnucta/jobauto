@@ -213,6 +213,7 @@ export function sourceInfo(id: string): SourceInfo {
   }
   // Removed from the fork (jobauto fork): what it found stays, under its name.
   if (id === RETIRED_JOOBLE) return { ...unlisted(id), name: "Jooble", description: "A job portal this copy no longer searches. What it found stays." };
+  if (id === ADDED_SOURCE) return { ...unlisted(id), name: "Added by you", description: "Added by hand in Positions." };
   const updated = UPDATED.get(id);
   if (updated) return updated.info;
   if (Object.hasOwn(SOURCE_INFO, id)) return SOURCE_INFO[id];
@@ -239,6 +240,11 @@ const ADDED_SOURCES = [CLIENT_SOURCE, CAREERS_SOURCE] as const;
 
 /** Whether postings from here were added to Dossier rather than found by a portal: by an AI client, or from careers pages. */
 export const isAddedSource = (id: string): id is (typeof ADDED_SOURCES)[number] => (ADDED_SOURCES as readonly string[]).includes(id);
+/**
+ * The source of a position added by hand in Positions (E40-2, plan K2): no portal searches it either.
+ * It isn't one of the fork's `isAddedSource` sources: like a pasted one, it is a single saved position, not a list a search shows.
+ */
+export const ADDED_SOURCE = "ADDED";
 
 /** FreeHire's public catalogue; DOSSIER_FREEHIRE_URL can name a self-hosted one instead. */
 export const FREEHIRE_URL = (builtInPortal("FREEHIRE")!.fields.find((field) => field.type === "server") as { default: string }).default;

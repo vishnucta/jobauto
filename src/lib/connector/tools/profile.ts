@@ -16,6 +16,8 @@ import { PHOTO_KEY, PHOTO_ON_RESUMES_KEY, photoFromFields } from "@/lib/photo";
 import { prisma } from "@/lib/prisma";
 import {
   BASICS_FIELDS,
+  linkLabel,
+  MAX_LINKS,
   type Basics,
   type BasicsField,
   type DateSpan,
@@ -57,13 +59,16 @@ import { allFixKeys, importCounts, type ImportedProfile, type ImportMode } from 
 import { levelRange, levelRangeLabel, PROFILE_LEVELS, type ProfileLevel } from "@/lib/profile-levels";
 import { workplaceSchema, type WorkMode } from "@/lib/profile-workplace";
 import { listProfiles, loadProfileLevels, loadProfileSettings, loadProfileWorkplace, saveProfileLevels, saveProfileWorkplace } from "@/lib/profiles";
-import { sectionName } from "@/lib/resume-sections";
+import { sectionName, withoutSectionsOff } from "@/lib/resume-sections";
 import { RESUME_MESSAGES, resumeText } from "@/lib/resume-text";
 import { seniorityAndLocation } from "@/lib/scoring/questions";
+import { loadSettings } from "@/lib/settings-data";
 
+import { howToWrite } from "../how-to-write";
 import { chooseProfile, failure, profileInput, started, text, type ToolContext } from "../kit";
 import { connectorSince } from "../oauth";
 import { forgetRemoved, keepRemoved, keptRemoved, type Removed } from "../removed-entries";
+import { sectionsForClaude } from "../write";
 
 // The profile: reading it, and editing it as the Profile and Import screens
 // do (jobauto fork). Contact details go in but don't come out: Claude reads
@@ -163,8 +168,25 @@ function spanColumns({ start, end, current }: { start?: string; end?: string; cu
 
 // ─── What Claude reads ───────────────────────────────────────────────────────
 
+/**
+ * The website and the LinkedIn page are two of the profile's links since 1.16
+ * (E36-1): each is the link under that name, or that a site of that name gave.
+ */
+const LINK_NAMES = { website: "Website", linkedin: "LinkedIn" } as const;
+type ProfileLinks = Basics["links"];
+const isLink = (link: ProfileLinks[number], name: string) =>
+  link.label.trim().toLowerCase() === name.toLowerCase() || (name !== LINK_NAMES.website && linkLabel(link.url) === name);
+const linkNamed = (links: ProfileLinks, name: string) => links.find((link) => isLink(link, name))?.url ?? "";
+
+/** The links with the one under `name` set to `url`, or taken out for ''; the others stay where they are. */
+function withLink(links: ProfileLinks, name: string, url: string): ProfileLinks {
+  const at = links.findIndex((link) => isLink(link, name));
+  if (!url) return links.filter((_, index) => index !== at);
+  return at < 0 ? [...links, { label: name, url }] : links.map((link, index) => (index === at ? { ...link, url } : link));
+}
+
 /** Which of the user's contact details are filled in, never their values. */
-function contactDetails(basics: Partial<Record<BasicsField, string>>) {
+function contactDetails(basics: Partial<Record<BasicsField, string>>, links: ProfileLinks) {
   return {
     email: filled(basics.email),
     phone: filled(basics.phone),
@@ -173,8 +195,8 @@ function contactDetails(basics: Partial<Record<BasicsField, string>>) {
     postal_code: filled(basics.postalCode),
     city: filled(basics.city),
     country: filled(basics.country),
-    website: filled(basics.website),
-    linkedin: filled(basics.linkedin),
+    website: filled(linkNamed(links, LINK_NAMES.website)),
+    linkedin: filled(linkNamed(links, LINK_NAMES.linkedin)),
     date_of_birth: filled(basics.dob),
   };
 }
@@ -191,7 +213,7 @@ function profileView(profile: ProfileData) {
     headline: basics.headline,
     based_in: basedIn(basics),
     summary: basics.summary,
-    contact_details: contactDetails(basics),
+    contact_details: contactDetails(basics, basics.links),
     show_age: basics.showAge,
     photo: profile.photo ? { on_resumes: profile.photo.onResumes } : null,
     facts_about_me: profile.facts,
@@ -288,7 +310,7 @@ function importView({ basics, ...profile }: ImportedProfile) {
     headline: basics.headline,
     based_in: basedIn(basics) || undefined,
     summary: basics.summary,
-    contact_details: contactDetails(basics),
+    contact_details: contactDetails(basics, profile.links),
     skills: profile.skills.map((skill) => skill.name),
     skills_to_check: unchecked.length > 0 ? unchecked : undefined,
     languages: profile.languages.map(({ name, level, levelGiven }) => ({ name, level, level_given: levelGiven ? undefined : false })),
@@ -657,7 +679,9 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
         "The user's profile in Dossier, with the ids save_application and the profile tools use: headline, summary, facts about them, skills, languages, experience and volunteering, projects, education, certifications, publications, sections they made and references. " +
         "Contact details, links and references' email and phone are left out; contact_details says which of the user's own are filled in. " +
         "sections_off_resumes names the sections turned off on the profile's base resume: leave them out of what you write, as save_application does. " +
+        "otherSections is what of the sections they made goes on a resume, each item with the id save_application's section_items takes. " +
         "Once the levels it's for are set (set_profile_levels), it also has those levels, the years of paid work and where it wants to work, which save_job_scores judges against. " +
+        "howToWrite is how the user wants a resume and a cover letter written: their lengths, structure, tone and style. Follow it when you write or change one. " +
         "The user can have several profiles, one per kind of job; the answer names them all. Without profile it's the first.",
       inputSchema: z.object({ profile: profileInput }),
       annotations: { readOnlyHint: true },
@@ -665,15 +689,18 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
     async (input) => {
       const chosen = await chooseProfile(input.profile);
       if ("failure" in chosen) return chosen.failure;
-      const [profile, own, all, levels, { workplace }] = await Promise.all([
+      const [profile, own, all, levels, { workplace }, settings] = await Promise.all([
         loadProfile(chosen.id),
         loadProfileSettings(chosen.id),
         listProfiles(),
         loadProfileLevels(chosen.id),
         loadProfileWorkplace(chosen.id),
+        loadSettings(),
       ]);
       // All of it, for the profile tools' ids; what's off on the base resume (#297) is named, for writing.
       const off = own.resumeSections.off.map((key) => sectionName(key, profile.customSections));
+      // The user's own sections as a resume has them, with their items' ids, which save_application's section_items takes (E36-14).
+      const otherSections = sectionsForClaude(withoutSectionsOff(profile, own.resumeSections));
       // What save_job_scores judges seniority and location against, as Dossier's scoring models read it (1.15.1).
       const target = levels ? seniorityAndLocation({ data: profile, levels, workplace }) : null;
       return text({
@@ -681,9 +708,12 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
         ...(all.length > 1 ? { profiles: all.map((entry) => entry.name) } : {}),
         ...profileView(profile),
         sections_off_resumes: off.length > 0 ? off : undefined,
+        ...(otherSections.length > 0 ? { otherSections } : {}),
         ...(target
           ? { jobsItsFor: target.seniority.levels, yearsOfPaidWork: target.seniority.yearsOfPaidWork, whereItWantsToWork: target.location }
           : { levels_not_set: "Nothing is scored against this profile until its levels are set: ask the user which, then set_profile_levels." }),
+        // The guidance from Settings → Prompts for the two documents (E39-5), in the tone a saved letter gets.
+        howToWrite: howToWrite(settings.guidance, settings.defaultTone),
         link: linkTo(`/profile?profile=${chosen.id}`),
       });
     },
@@ -718,7 +748,7 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ profile: asked, date_of_birth, house_number, postal_code, show_age, photo_on_resumes, ...fields }) => {
+    async ({ profile: asked, date_of_birth, house_number, postal_code, show_age, photo_on_resumes, website, linkedin, ...fields }) => {
       const chosen = await chooseProfile(asked);
       if ("failure" in chosen) return chosen.failure;
       const changes: Partial<Basics> = {
@@ -727,14 +757,20 @@ export function registerProfileTools({ server, linkTo }: ToolContext): void {
         ...(date_of_birth === undefined ? {} : { dob: date_of_birth }),
         ...(show_age === undefined ? {} : { showAge: show_age }),
       };
-      if (Object.keys(changes).length === 0 && photo_on_resumes === undefined) return failure("Give at least one field to change.");
+      const linksGiven = given({ website, linkedin });
+      if (Object.keys(changes).length === 0 && Object.keys(linksGiven).length === 0 && photo_on_resumes === undefined) return failure("Give at least one field to change.");
       const photo = photo_on_resumes === undefined ? null : await loadPhoto();
       if (photo_on_resumes !== undefined && !photo) return failure("There's no photo in the profile. The user can add one on the Profile screen.");
 
       // The shared basics with the profile's own headline and summary, the address read from the old one-line address until the next save.
       const before = (await loadProfile(chosen.id)).basics;
-      const after: Basics = { ...before, ...changes };
+      // The website and the LinkedIn page are links of the profile since 1.16 (E36-1): each is set, or cleared, under its own name.
+      let links = before.links;
+      for (const [field, url] of Object.entries(linksGiven) as [keyof typeof LINK_NAMES, string][]) links = withLink(links, LINK_NAMES[field], url);
+      if (links.length > MAX_LINKS && links.length > before.links.length) return failure(`The profile holds up to ${MAX_LINKS} links. The user can take one out on the Profile screen first.`);
+      const after: Basics = { ...before, ...changes, links };
       const changed: string[] = BASICS_FIELDS.filter((field) => after[field] !== before[field]).map((field) => TOOL_NAMES[field] ?? field);
+      for (const field of ["website", "linkedin"] as const) if (linkNamed(after.links, LINK_NAMES[field]) !== linkNamed(before.links, LINK_NAMES[field])) changed.push(field);
       if (after.showAge !== before.showAge) changed.push("show_age");
       if (changed.length > 0) await saveBasicsFields(chosen.id, after);
       if (photo && photo_on_resumes !== undefined && photo.onResumes !== photo_on_resumes) {

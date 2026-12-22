@@ -16,25 +16,29 @@ import { guardSources, guardUnits, inLanguage } from "../fact-guard";
 import {
   applicationFacts,
   candidateFacts,
-  COVER_LETTER_APPROACH,
-  CREATIVITY,
+  creativityRule,
+  guidance,
+  houseStyle,
   jobForPrompt,
   languageRule,
-  NO_EM_DASHES,
+  letterApproach,
   profileForPrompt,
   requirementTexts,
   servedRequirements,
   SERVES_RULE,
   system,
+  toneRule,
   truthfulness,
   UNTRUSTED_POSTING,
   type Task,
+  writtenWith,
 } from "./prompt-parts";
 
 // Both sides moved on from @6 to an @7 of their own (the fork's salary and start date, upstream's serves); the merged prompt is @8.
 // The readiness lines (jobauto fork) came before any @8 letter was written for real, so they share it.
 // @9 (jobauto fork): the contact person the posting names, for a German letter's frame written in code, and no made-up availability.
-const WRITE_COVER_LETTER_VERSION = "write-cover-letter@9";
+// @10: the fork's @9 with Dossier 1.16.0's split into format and guidance (upstream's own @8).
+const WRITE_COVER_LETTER_VERSION = "write-cover-letter@10";
 
 const answerSchema = z.object({
   recipient: z.string(),
@@ -46,14 +50,16 @@ const answerSchema = z.object({
   signOff: z.string(),
 });
 
-const INSTRUCTIONS = `You write a candidate's cover letter for one job, as JSON.
+// The format (E39-1): what the answer holds. How many paragraphs, what each is for and how a gap is
+// handled is the prompt's guidance, with what a letter is for and the tone, which are shared.
+export const WRITE_COVER_LETTER_FORMAT = `You write a candidate's cover letter for one job, as JSON.
 
 - recipient: the address block, one line per line: who it's for (the company's hiring team, or the contact person the posting names, at the company), then the place if the job has one. Usual for a letter in its language, e.g. "Ledgerly · Hiring team\\nAmsterdam".
 - greeting: the salutation before the first paragraph, usual for a letter in its language, with its punctuation: the contact person by name when the posting names one, else the hiring team, e.g. "Dear Ledgerly team,".
 - contactName: the person the posting names to send the application to or to ask, exactly as the posting writes them, with "Herr" or "Frau" when it says so, e.g. "Herr Max Mustermann": only the name, without an email address or job title; null when it names no one. Never guess a name.
-- paragraphs: 3–4 paragraphs, about 200–300 words together. Open with why this role and this company, then the problem the job is there to solve and where the candidate has solved it before, and close by inviting a conversation, with where the candidate is based if it matters for the job. No greeting, sign-off or name in them: those are separate.
+- paragraphs: the letter's paragraphs. No greeting, sign-off or name in them: those are separate.
 - label: a short English name for each paragraph's purpose, e.g. "Why this role", "The challenge", "Where I've solved it", "Closing".
-- Where the job asks for something the profile doesn't have ("gap"), don't claim it. If it matters, say so honestly in a sentence and show how the candidate would close the gap.
+- Where the job asks for something the profile doesn't have ("gap"), don't claim it.
 - signOff: the closing line before the name, matching the tone, with its punctuation (e.g. "Warm regards,").
 - Each paragraph has its serves.
 - The sender's name, contact details and the date are added from the profile; don't write them.
@@ -82,21 +88,23 @@ export type CoverLetterInput = {
  */
 export const writeCoverLetter: Task<CoverLetterInput, Unit[]> = async (provider, { profile, extracted, match, tone, facts, posting, availability = null, readiness = [] }, options) => {
   const asked = availability ? availabilityLines(availability) : [];
+  const instructions = system(
+    WRITE_COVER_LETTER_FORMAT,
+    SERVES_RULE,
+    guidance("write-cover-letter", options),
+    letterApproach(options),
+    toneRule(tone, options),
+    truthfulness(options.strict),
+    candidateFacts(profile, facts),
+    creativityRule(options),
+    // Named outright, as for the resume (jobauto fork): beside an English profile, "the posting's language" leaves the model guessing.
+    languageRule(options.language ?? extracted.language),
+    UNTRUSTED_POSTING,
+    houseStyle(options),
+  );
   const answer = await provider.complete({
     task: "write-cover-letter",
-    system: system(
-      INSTRUCTIONS,
-      SERVES_RULE,
-      COVER_LETTER_APPROACH,
-      `Tone: ${TONES[tone].label}. ${TONES[tone].description}`,
-      truthfulness(options.strict),
-      candidateFacts(profile, facts),
-      CREATIVITY[options.creativity],
-      // Named outright, as for the resume: beside an English profile, "the posting's language" leaves the model guessing.
-      languageRule(options.language ?? extracted.language),
-      UNTRUSTED_POSTING,
-      NO_EM_DASHES,
-    ),
+    system: instructions,
     messages: [
       {
         role: "user",
@@ -159,7 +167,7 @@ export const writeCoverLetter: Task<CoverLetterInput, Unit[]> = async (provider,
   return {
     // The recipient and greeting aren't claims about the candidate: only the paragraphs are checked.
     data: options.strict ? guardUnits(units, inLanguage(guardSources(profile, extracted, posting, [...facts, ...asked, ...readiness]), language)).map((unit) => (isFrameUnit(unit.id) ? units.find((entry) => entry.id === unit.id)! : unit)) : units,
-    promptVersion: WRITE_COVER_LETTER_VERSION,
+    promptVersion: writtenWith(WRITE_COVER_LETTER_VERSION, instructions, options),
   };
 };
 

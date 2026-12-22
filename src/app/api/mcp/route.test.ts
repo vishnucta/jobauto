@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(40), DOSSIER_PASSWORD: "argon2id:m=19456,t=2,p=1:c2FsdA:aGFzaA" } }));
-const settings = vi.hoisted(() => ({ resumeSections: { order: [] as string[], off: [] as string[] }, connectorEnabledAt: "2026-10-23T09:00:00.000Z" as string | null }));
+const settings = vi.hoisted(() => ({
+  resumeSections: { order: [] as string[], off: [] as string[] },
+  connectorEnabledAt: "2026-10-23T09:00:00.000Z" as string | null,
+  // What get_profile hands over as howToWrite (E39-5): the default tone, and no guidance changed.
+  defaultTone: "WARM" as const,
+  guidance: {},
+}));
 vi.mock("@/lib/settings-data", () => ({ loadSettings: async () => settings }));
 vi.mock("@/lib/profiles", () => ({
   loadProfileSettings: async () => settings,
@@ -12,28 +18,32 @@ vi.mock("@/lib/profiles", () => ({
   loadProfileWorkplace: async () => ({ workplace: (await import("@/lib/profile-workplace")).DEFAULT_WORKPLACE, seen: true }),
 }));
 // Her German (the postings' German line, herGerman): none listed.
-const db = vi.hoisted(() => ({ postingSearch: { findUnique: vi.fn() }, postingFind: { findMany: vi.fn() }, postingScore: { upsert: vi.fn() }, language: { findMany: vi.fn(async () => []) } }));
+const db = vi.hoisted(() => ({
+  postingSearch: { findUnique: vi.fn() },
+  postingFind: { findMany: vi.fn() },
+  postingScore: { upsert: vi.fn() },
+  language: { findMany: vi.fn(async () => []) },
+  // A personal token's row (E38-5), by the hash of the token.
+  personalToken: { findUnique: vi.fn(), updateMany: vi.fn() },
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/ai/config", () => ({ isAiUsable: async () => false }));
 vi.mock("@/lib/profile-data", async () => {
   const { demoProfile } = await import("@/lib/demo-profile");
   return { loadProfile: async () => demoProfile() };
 });
-const searches = vi.hoisted(() => ({ ran: [] as unknown[] }));
+type TestPortal = { id: string; status: string; found: number; next: null; message: string | null; employers?: number };
+const searches = vi.hoisted(() => {
+  // Each portal it asked and where it stands (E22-4): one answered, one failed.
+  const asked = (): TestPortal[] => [
+    { id: "JSEARCH", status: "done", found: 0, next: null, message: null },
+    { id: "ADZUNA", status: "failed", found: 0, next: null, message: "The portal couldn't be reached. Try again." },
+  ];
+  return { ran: [] as unknown[], asked, portals: asked() };
+});
 vi.mock("@/lib/posting-searches", () => ({
   runSearch: async (query: unknown) => (searches.ran.push(query), { ok: true, id: "s1" }),
-  // Each portal it asked and where it stands (E22-4).
-  loadSearch: async () => ({
-    id: "s1",
-    source: "JSEARCH",
-    postings: [],
-    next: null,
-    portals: [
-      { id: "JSEARCH", status: "done", found: 0, next: null, message: null },
-      { id: "ADZUNA", status: "failed", found: 0, next: null, message: "The portal couldn't be reached. Try again." },
-    ],
-    jobId: null,
-  }),
+  loadSearch: async () => ({ id: "s1", source: "JSEARCH", postings: [], next: null, portals: searches.portals, jobId: null }),
   showMoreFor: async () => ({ ok: true, postings: [], next: null }),
 }));
 
@@ -80,6 +90,7 @@ const tool = async (name: string, args: Record<string, unknown>) => {
 beforeEach(() => {
   settings.connectorEnabledAt = "2026-10-23T09:00:00.000Z";
   searches.ran = [];
+  searches.portals = searches.asked();
 });
 
 describe("the Claude connector at /api/mcp (#221)", () => {
@@ -110,7 +121,7 @@ describe("the Claude connector at /api/mcp (#221)", () => {
 
     const { result } = await answer(await call({ jsonrpc: "2.0", id: 2, method: "tools/list" }, token));
     const tools = result?.tools ?? [];
-    // The jobauto fork's tools cover what the screens do (src/lib/connector/tools/*).
+    // The jobauto fork's tools cover what the screens do (src/lib/connector/tools/*), with 1.16's list_agent_candidates, mark_postings and track_application.
     expect(tools.map((entry) => entry.name).sort()).toEqual([
       "act_on_agent_find",
       "add_found_jobs",
@@ -150,6 +161,7 @@ describe("the Claude connector at /api/mcp (#221)", () => {
       "get_today",
       "get_work_sample",
       "import_profile_from_resume",
+      "list_agent_candidates",
       "list_ai_models",
       "list_applications",
       "list_careers_pages",
@@ -158,6 +170,7 @@ describe("the Claude connector at /api/mcp (#221)", () => {
       "list_postings",
       "list_recruiters",
       "list_startups",
+      "mark_postings",
       "more_jobs",
       "prepare_call",
       "prepare_practice",
@@ -194,6 +207,7 @@ describe("the Claude connector at /api/mcp (#221)", () => {
       "start_apply",
       "test_connection",
       "tick_getting_ready",
+      "track_application",
       "undo_status_change",
       "update_application",
       "update_application_details",
@@ -219,6 +233,33 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     expect(tools.find((entry) => entry.name === "test_connection")?.annotations?.readOnlyHint).toBe(false);
   });
 
+  it("gives a read-only personal token only the tools that read, the fork's among them, and a token that writes them all (E38-5)", async () => {
+    const { passwordFingerprint } = await import("@/lib/auth/session");
+    const row = { id: "t1", name: "Dashboard", passwordFingerprint: passwordFingerprint(), expiresAt: null, lastUsedAt: new Date() };
+    const listed = async () => (await answer(await call({ jsonrpc: "2.0", id: 3, method: "tools/list" }, "dossier_pat_made-for-this-test"))).result?.tools ?? [];
+
+    db.personalToken.findUnique.mockResolvedValue({ ...row, readOnly: true });
+    const reading = await listed();
+    for (const entry of reading) expect(entry.annotations?.readOnlyHint, entry.name).toBe(true);
+    const names = reading.map((entry) => entry.name);
+    // Upstream's that read, and the fork's own groups (src/lib/connector/tools/*).
+    expect(names).toEqual(expect.arrayContaining(["get_profile", "get_application", "get_posting", "list_applications", "list_agent_candidates", "list_postings", "get_today", "check_task"]));
+    // One that writes, sends or searches isn't listed, and can't be called.
+    for (const name of ["save_application", "mark_postings", "track_application", "search_jobs", "add_found_jobs", "update_settings", "send_email_reply", "set_application_status"]) expect(names, name).not.toContain(name);
+    const refused = await answer(await call({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "search_jobs", arguments: { keywords: "product designer" } } }, "dossier_pat_made-for-this-test"));
+    expect(refused.result?.isError ?? Boolean(refused.error)).toBe(true);
+    expect(searches.ran).toEqual([]);
+
+    db.personalToken.findUnique.mockResolvedValue({ ...row, readOnly: false });
+    const all = (await listed()).map((entry) => entry.name);
+    expect(all.length).toBeGreaterThan(names.length);
+    expect(all).toEqual(expect.arrayContaining([...names, "save_application", "mark_postings", "track_application", "add_found_jobs"]));
+
+    // A token Dossier doesn't know is asked to sign in.
+    db.personalToken.findUnique.mockResolvedValue(null);
+    expect((await call({ jsonrpc: "2.0", id: 5, method: "tools/list" }, "dossier_pat_made-for-this-test")).status).toBe(401);
+  });
+
   it("gives Claude the profile without contact details", async () => {
     const { isError, text } = await tool("get_profile", {});
     expect(isError).toBe(false);
@@ -226,6 +267,8 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     expect(profile).toMatchObject({ profile: "My profile", name: demoProfile().basics.name, link: "https://dossier.example/profile?profile=first" });
     // With one profile, none are listed.
     expect(profile).not.toHaveProperty("profiles");
+    // How the user wants the two documents written comes with it (E39-5).
+    expect(profile.howToWrite).toMatchObject({ resume: expect.stringContaining("The summary"), coverLetter: expect.stringContaining("paragraphs"), tone: expect.stringMatching(/^Warm\. /) });
     expect(text).not.toContain(demoProfile().basics.email);
     expect(text).not.toContain(demoProfile().basics.phone || "no phone");
   });
@@ -248,6 +291,29 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     expect(searches.ran.at(-1)).toMatchObject({ keywords: "data analyst", experience: "junior" });
     expect(JSON.parse(text)).toMatchObject({ searched: "data analyst in Netherlands (remote only, entry level)" });
     expect((await tool("search_jobs", { keywords: "data analyst", experience: "principal" })).isError).toBe(true);
+  });
+
+  it("says how many postings the user's employer list left out of a search, and nothing when it left none (#236)", async () => {
+    searches.portals = [
+      { id: "JSEARCH", status: "done", found: 4, next: null, message: null, employers: 2 },
+      { id: "ADZUNA", status: "done", found: 1, next: null, message: null, employers: 1 },
+      { id: "FREEHIRE", status: "done", found: 3, next: null, message: null },
+    ];
+    expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).toMatchObject({ left_out_by_employer_list: 3 });
+    searches.portals = [{ id: "JSEARCH", status: "done", found: 4, next: null, message: null }];
+    expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).not.toHaveProperty("left_out_by_employer_list");
+    searches.portals = [];
+  });
+
+  it("searches for what pays at least an amount a year, in the country's currency (E37-4)", async () => {
+    const { isError, text } = await tool("search_jobs", { keywords: "data analyst", pay_min: 60000 });
+    expect(isError).toBe(false);
+    expect(searches.ran.at(-1)).toMatchObject({ keywords: "data analyst", payMin: 60000 });
+    // Without a salary, or in another currency: kept, as a search starts.
+    expect(searches.ran.at(-1)).not.toHaveProperty("payNeedsSalary");
+    expect(searches.ran.at(-1)).not.toHaveProperty("payNeedsCurrency");
+    expect(JSON.parse(text).searched).toContain("from EUR 60,000 a year");
+    expect((await tool("search_jobs", { keywords: "data analyst", pay_min: -1 })).isError).toBe(true);
   });
 
   it("asks Claude to write the application itself when Dossier has no AI model", async () => {

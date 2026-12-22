@@ -6,7 +6,7 @@ import type { WorkSample } from "@/lib/work-sample";
 
 import { factSources, guardSources, unverifiedFacts } from "../fact-guard";
 
-import { applicationFacts, candidateFacts, CREATIVITY, jobForPrompt, languageRule, NO_EM_DASHES, postingForPrompt, profileForPrompt, system, truthfulness, UNTRUSTED_POSTING, type Task } from "./prompt-parts";
+import { applicationFacts, candidateFacts, creativityRule, houseStyle, jobForPrompt, languageRule, postingForPrompt, profileForPrompt, system, truthfulness, UNTRUSTED_POSTING, type Task } from "./prompt-parts";
 
 export const WRITE_WORK_SAMPLE_VERSION = "write-work-sample@1";
 
@@ -42,7 +42,7 @@ export const writeWorkSample: Task<WorkSampleInput, Omit<WorkSample, "inMappe">>
   const { profile, extracted, posting, company, role, facts } = input;
   const answer = await provider.complete({
     task: "write-work-sample",
-    system: system(INSTRUCTIONS, truthfulness(options.strict), candidateFacts(profile, facts), CREATIVITY[options.creativity], languageRule(options.language ?? extracted?.language ?? null), UNTRUSTED_POSTING, NO_EM_DASHES),
+    system: system(INSTRUCTIONS, truthfulness(options.strict), candidateFacts(profile, facts), creativityRule(options), languageRule(options.language ?? extracted?.language ?? null), UNTRUSTED_POSTING, houseStyle(options)),
     messages: [
       {
         role: "user",

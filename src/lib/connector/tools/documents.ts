@@ -33,7 +33,7 @@ import { applicationProfileId, loadProfileSettings } from "@/lib/profiles";
 import { checkResume, type CheckItem } from "@/lib/resume-check";
 import { loadSettings } from "@/lib/settings-data";
 import { loadThemes } from "@/lib/theme-data";
-import { BUILT_IN_THEMES, hasSidebar, type ThemeData } from "@/lib/themes";
+import { BUILT_IN_THEMES, followsLayout, hasSidebar, type ThemeData } from "@/lib/themes";
 import { cleanUnitText, isCertificationUnit, isPublicationUnit, isVerbatimUnit, unitName } from "@/lib/unit-text";
 
 import { chooseProfile, failure, profileInput, started, text, type ToolContext } from "../kit";
@@ -196,6 +196,9 @@ function versionMade({ cause, detail }: Pick<VersionLine, "cause" | "detail">): 
       return "As it was before a restore";
     case VersionCause.RESTORED:
       return detail ? `Brought back the version from ${detail}` : "Brought back an earlier version";
+    case VersionCause.BY_HAND:
+      // An edit, a part left out or put back, here or on the page (Dossier 1.16): the version says which.
+      return detail || "Changed by hand";
   }
 }
 
@@ -218,7 +221,7 @@ function describeCut(item: Trimmed[number]): string {
  */
 function lookOf(
   kind: DocumentKind,
-  { themeId, showPhoto, followThemeLayout }: { themeId: string | null; showPhoto: boolean | null; followThemeLayout: boolean },
+  { themeId, showPhoto, followThemeLayout }: { themeId: string | null; showPhoto: boolean | null; followThemeLayout: boolean | null },
   { themes, baseThemeId, photo }: { themes: ThemeData[]; baseThemeId: string; photo: ProfilePhoto | null },
 ) {
   const theme = themes.find((entry) => entry.id === themeId) ?? themes.find((entry) => entry.id === baseThemeId) ?? BUILT_IN_THEMES[0];
@@ -227,7 +230,8 @@ function lookOf(
     theme: theme.name,
     theme_id: theme.id,
     photo: photo ? (showPhoto ?? photo.onResumes) : "no photo in the profile",
-    sidebar_layout: hasSidebar(theme.layout) ? followThemeLayout : undefined,
+    // What was chosen for the application, or else what the theme asks for (Dossier 1.16).
+    sidebar_layout: hasSidebar(theme.layout) ? followsLayout(followThemeLayout, theme) : undefined,
   };
 }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { Basics } from "@/lib/profile";
+import { linkLabel, type Basics, type ProfileLink } from "@/lib/profile";
 
 // What the apply assistant types into employers' forms: the profile's
 // contact details, plus the few standard answers every German form asks
@@ -113,6 +113,18 @@ export function splitName(name: string): { first: string; last: string } {
 }
 
 /**
+ * The LinkedIn page and the website a form asks for, from the profile's links (Basics → Links, since Dossier 1.16):
+ * the first link that is LinkedIn's, by its address or its label, and the first other one, one called a website or
+ * portfolio before any other. Empty when there's none.
+ */
+export function linkAnswers(links: readonly ProfileLink[]): { linkedin: string; website: string } {
+  const isLinkedIn = (link: ProfileLink) => linkLabel(link.url) === "LinkedIn" || /linkedin/i.test(link.label);
+  const others = links.filter((link) => link.url.trim() && !isLinkedIn(link));
+  const website = others.find((link) => /^(website|webseite|homepage|portfolio)$/i.test(link.label.trim())) ?? others[0];
+  return { linkedin: links.find((link) => link.url.trim() && isLinkedIn(link))?.url.trim() ?? "", website: website?.url.trim() ?? "" };
+}
+
+/**
  * The answers for one application, from the profile, the saved standard answers and the cover letter.
  * The address is the profile's: street is the street with its number, for forms with one field for
  * both; a form with a field of its own for the number gets them apart (planFill).
@@ -122,7 +134,7 @@ export function buildAnswerSet({
   answers,
   letterParagraphs,
 }: {
-  basics: Pick<Basics, "name" | "email" | "phone" | "street" | "houseNumber" | "postalCode" | "city" | "country" | "linkedin" | "website" | "dob">;
+  basics: Pick<Basics, "name" | "email" | "phone" | "street" | "houseNumber" | "postalCode" | "city" | "country" | "links" | "dob">;
   answers: ApplyAnswers;
   /** The cover letter's paragraphs, for "message" fields; empty when there's no letter. */
   letterParagraphs: string[];
@@ -140,8 +152,7 @@ export function buildAnswerSet({
     postalCode: basics.postalCode.trim() || answers.postalCode.trim(),
     city: basics.city.trim(),
     country: basics.country.trim(),
-    linkedin: basics.linkedin.trim(),
-    website: basics.website.trim(),
+    ...linkAnswers(basics.links),
     dob: basics.dob.trim(),
     salary: answers.salary.trim(),
     startDate: answers.startDate.trim(),

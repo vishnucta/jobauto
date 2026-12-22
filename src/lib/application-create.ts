@@ -16,6 +16,7 @@ import { loadProfileSettings, profileIdOr } from "@/lib/profiles";
 import { noteAgencies } from "@/lib/recruiters/store";
 import { loadSettings } from "@/lib/settings-data";
 import { applyStatusChange, type StatusChangeResult } from "@/lib/status-changes";
+import { linksAs } from "@/lib/resume-sections";
 
 // Creating an application from finished documents (E7-6), shared by New
 // application and the job agent (E16-5): the Draft application, its resume
@@ -57,7 +58,7 @@ export type ApplicationClaim =
 
 export type CreateApplicationInput = {
   reading: ApplicationReading;
-  documents: WriteDocumentsResult;
+  documents: Omit<WriteDocumentsResult, "resumeLeftOut"> & Partial<Pick<WriteDocumentsResult, "resumeLeftOut">>;
   /** The match as shown, which the documents were written from. */
   match: Match;
   details: ApplicationDetails;
@@ -95,8 +96,11 @@ export async function createApplicationFromDocuments({ reading, documents, match
       dateFormat: settings.dateFormat,
       lang: documentLanguage(language, documents.letter.map((unit) => unit.text).join(" ")).lang,
       labels: documentLabels(language),
+      links: linksAs(own.resumeSections),
     }),
   );
+  // None in a result written before tailoring chose (E36-13).
+  const leftOut = documents.resumeLeftOut ?? [];
   const summary = tailoringSummary({
     profile,
     company: details.company,
@@ -104,6 +108,7 @@ export async function createApplicationFromDocuments({ reading, documents, match
     match,
     resume: documents.resume,
     letter: documents.letter,
+    leftOut,
     tone,
     note,
     references: !settings.includeRefs ? "setting-off" : extracted.asksForReferences ? "included" : "not-asked",
@@ -167,7 +172,9 @@ export async function createApplicationFromDocuments({ reading, documents, match
                     units: documents.resume,
                     themeId: own.baseThemeId,
                     writtenWith: documents.resumeWith,
-                    versions: { create: { units: documents.resume, cause: "WRITTEN" as const } },
+                    // What tailoring left out (E36-13), which the first version knows too, so going back to it brings that back.
+                    ...(leftOut.length > 0 ? { trimmed: leftOut } : {}),
+                    versions: { create: { units: documents.resume, cause: "WRITTEN" as const, writtenWith: documents.resumeWith, ...(leftOut.length > 0 ? { state: { trimmed: leftOut } } : {}) } },
                   },
                 ]
               : []),
@@ -178,7 +185,7 @@ export async function createApplicationFromDocuments({ reading, documents, match
                     units: letter,
                     themeId: own.baseThemeId,
                     writtenWith: documents.letterWith,
-                    versions: { create: { units: letter, cause: "WRITTEN" as const } },
+                    versions: { create: { units: letter, cause: "WRITTEN" as const, writtenWith: documents.letterWith } },
                   },
                 ]
               : []),
@@ -296,17 +303,21 @@ export async function createDraftApplication(input: DraftApplicationInput): Prom
   return created;
 }
 
-export type SentApplicationInput = {
+export type TrackedApplicationInput = {
   /** The posting's text, or "". */
   posting: string;
   /** A checked http(s) link, or "". */
   postingUrl: string;
   company: string;
   role: string;
-  /** The day it was sent, "2026-10-15". */
-  sentOn: string;
-  /** Where it stands now: Sent or later. */
-  status: Exclude<ApplicationStatus, "DRAFT">;
+  /** Where it stands: a Draft not sent yet, or Sent or later. */
+  status: ApplicationStatus;
+  /** The day it was sent, "2026-10-15"; only for one that was. */
+  sentOn?: string | null;
+  /** "Apply by", "2026-12-20", or none. */
+  deadline?: string | null;
+  /** A private note to keep with it, or "". */
+  note?: string;
   profileId?: string | null;
   /** The Positions posting or startup it was started from, as in New application. */
   postingId?: string | null;
@@ -314,12 +325,14 @@ export type SentApplicationInput = {
 };
 
 /**
- * An application the user sent before Dossier (public #129): its details and
- * where it stands, without a resume or cover letter. It's sent on `sentOn`, so
- * the board, the dashboard and follow-ups count from that day; a later status
- * is recorded as of now.
+ * "Just track it" (E40-1, plan K1; public #129 for one already sent): an
+ * application at any stage, its details typed in, without a resume or cover
+ * letter, and with nothing sent to an AI model. One not sent yet is a Draft,
+ * and its next step is to mark it as sent. One that was is sent on `sentOn`,
+ * so the board, the dashboard and follow-ups count from that day; a later
+ * status is recorded as of now.
  */
-export async function createSentApplication(input: SentApplicationInput, now = new Date()): Promise<string> {
+export async function createTrackedApplication(input: TrackedApplicationInput, now = new Date()): Promise<string> {
   const profileId = await profileIdOr(input.profileId);
   const application = await prisma.$transaction(async (tx) => {
     const created = await tx.application.create({
@@ -330,6 +343,8 @@ export async function createSentApplication(input: SentApplicationInput, now = n
         role: input.role,
         postingUrl: input.postingUrl,
         postingText: input.posting,
+        ...(input.deadline ? { deadline: new Date(`${input.deadline}T00:00:00Z`) } : {}),
+        ...(input.note?.trim() ? { notes: { create: { body: input.note.trim() } } } : {}),
       },
       select: { id: true },
     });
@@ -337,7 +352,9 @@ export async function createSentApplication(input: SentApplicationInput, now = n
     if (input.startupId) await tx.startup.updateMany({ where: { id: input.startupId, applicationId: null }, data: { applicationId: created.id } });
     return created;
   });
-  await moveAsSentOn(application.id, input.sentOn, input.status, now);
+  // One only tracked and not sent yet stays a Draft (E40-1); one that was sent counts from that day.
+  if (input.status !== ApplicationStatus.DRAFT && input.sentOn) await moveAsSentOn(application.id, input.sentOn, input.status, now);
+  // A job she applies for through an agency puts the agency on the Recruiters list (jobauto fork).
   await noteAgencies([{ company: input.company, title: input.role }], "job");
   return application.id;
 }

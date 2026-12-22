@@ -35,7 +35,7 @@ test("says the link is a copy, offers the way to the employer's posting, and sen
 
   await panel.getByLabel("The employer's link").fill(OWN);
   await panel.getByRole("button", { name: "Use this link" }).click();
-  await expect(page.getByRole("status")).toContainText("Link saved. It goes to the employer's own page now (ledgerly.jobs.personio.de)");
+  await expect(page.getByRole("status").filter({ hasText: "Link saved." })).toContainText("Link saved. It goes to the employer's own page now (ledgerly.jobs.personio.de)");
   await expect(page.getByRole("button", { name: "Open and fill it in" })).toBeVisible();
   await expect(guide).toContainText("This employer takes applications on its own page (Personio, ledgerly.jobs.personio.de).");
   expect((await sql<{ postingUrl: string }>(`SELECT "postingUrl" FROM "Application" WHERE id = $1`, [id]))[0].postingUrl).toBe(OWN);

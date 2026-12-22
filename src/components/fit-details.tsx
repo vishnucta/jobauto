@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 
 import type { PostingFit } from "@/lib/fit";
+import { fitEstimateOf } from "@/lib/fit-estimate";
 import { coverageOf, fitWords, withoutPoints } from "@/lib/posting-coverage";
 import { FACTORS } from "@/lib/scoring/factors";
 
 import { PreviewReasons } from "./listing";
+import { FitEstimateDetails } from "./fit-estimate";
 import { ScoreRing } from "./score-ring";
 
 /** What a score from before the breakdown (1.15) says instead of its coverage (jobauto fork): it counted no requirements, so "none to check" would be false. */
@@ -12,14 +14,16 @@ export const NOT_SCORED_ANEW = "Not scored with the new method yet";
 
 /**
  * How a posting fits one profile (#208, E25-6, E32-2): the requirements it
- * covers as a ring with words, then each part of the fit as a reason, ✓ in
- * its favour or – against, and what held it back. Never a number out of 100
- * (U1). A score without a breakdown, from before 1.15, says it's not scored
- * with the new method yet and shows its reasons as a plain list under
+ * covers as a ring with words, the fit estimate out of 100 with what it adds
+ * up from (#530, a second reading since 1.16; coverage stays the first), then
+ * each part of the fit as a reason, ✓ in its favour or – against. `older`
+ * leaves the estimate out for a score from before the engine. A score
+ * without a breakdown, from before 1.15, has no estimate: it says it's not
+ * scored with the new method yet and shows its reasons as a plain list under
  * "Older score — score again": its reasons and red flags were never sorted
  * into for and against (jobauto fork).
  */
-export function FitDetails({ fit, note }: { fit: PostingFit; /** Under the words: "Scored against Product design · Score again". */ note?: ReactNode }) {
+export function FitDetails({ fit, older = false, note }: { fit: PostingFit; older?: boolean; /** Under the words: "Scored against Product design · Score again". */ note?: ReactNode }) {
   const coverage = coverageOf(fit);
   const { breakdown } = fit;
   if (!breakdown) {
@@ -36,11 +40,13 @@ export function FitDetails({ fit, note }: { fit: PostingFit; /** Under the words
       </div>
     );
   }
+  const estimate = older ? null : fitEstimateOf(fit);
   const reasons = [
     ...breakdown.factors
       .filter((line) => line.max > 0 && line.reason.trim())
       .map((line) => ({ text: `${FACTORS.find((factor) => factor.id === line.factor)!.label}: ${line.reason}`, good: line.points >= line.max / 2 })),
-    ...(breakdown.cap ? [{ text: breakdown.cap.reason, good: false }] : []),
+    // The estimate says what capped it, with the number it was capped at.
+    ...(breakdown.cap && !estimate ? [{ text: breakdown.cap.reason, good: false }] : []),
   ];
   return (
     <div className="flex flex-col gap-3.5">
@@ -54,6 +60,7 @@ export function FitDetails({ fit, note }: { fit: PostingFit; /** Under the words
           </p>
         </div>
       </div>
+      {estimate && <FitEstimateDetails estimate={estimate} />}
       {reasons.length > 0 && <PreviewReasons reasons={reasons} />}
     </div>
   );

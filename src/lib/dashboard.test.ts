@@ -201,6 +201,23 @@ describe("Needs you (E28-4)", () => {
     ]);
   });
 
+  it("asks to send a draft that's only tracked, never to finish its documents (E40-1, E40-3)", () => {
+    const figures = dashboardFigures(
+      [
+        { ...draft("tracked-due", "2026-10-02T00:00:00Z"), tracked: true },
+        { ...draft("tracked", null), tracked: true },
+        draft("written", null),
+      ],
+      monday,
+      options,
+    );
+    expect(rows(figures.needsYou)).toEqual([
+      ["tracked-due", "Not sent yet.", "apply by Fri 2 Oct · 4 days", true, "Mark as sent"],
+      ["tracked", "Not sent yet. Mark it as sent once it's out.", null, false, "Mark as sent"],
+      ["written", "Still a draft. Ready when you are.", null, false, "Finish draft"],
+    ]);
+  });
+
   it("says today or tomorrow in the user's time zone", () => {
     // 23:30 in Amsterdam, 17:30 in New York; the interview is at 01:30 or 19:30.
     const evening = new Date("2026-09-28T21:30:00Z");
@@ -238,5 +255,7 @@ describe("needsYouHref (E30-6, E30-8)", () => {
     expect(needsYouHref({ id: "a1", action: "Follow up" })).toBe("/applications/a1?tab=email&start=follow-up");
     expect(needsYouHref({ id: "a1", action: "Answer", tab: "conversation" })).toBe("/applications/a1?tab=conversation");
     expect(needsYouHref({ id: "a1", action: "Finish draft" })).toBe("/applications/a1");
+    // Only tracked (E40-1): the page, where Mark as sent is the next step.
+    expect(needsYouHref({ id: "a1", action: "Mark as sent" })).toBe("/applications/a1?start=mark-sent");
   });
 });

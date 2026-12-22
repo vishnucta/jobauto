@@ -11,6 +11,7 @@ export const USAGE_TASKS = [
   // A resume import's extras (jobauto fork).
   { task: "fix-spelling", label: "Fixing spelling", hint: "Spelling and grammar fixes on a resume you import, when you ask for them" },
   { task: "group-points", label: "Suggesting sub-headings", hint: "Sub-headings suggested for a role's points" },
+  { task: "translate-profile", label: "Translating profiles", hint: "A copy of a profile, in another language" },
   // One row per scoring model (E25-2).
   ...SCORER_USAGE,
   { task: "extract-posting", label: "Reading postings", hint: "What a posting asks for, when you start an application" },

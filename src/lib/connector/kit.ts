@@ -26,7 +26,8 @@ import { readPastedPosting } from "./handoff";
 
 /** What a group of tools registers with: the request's server, and links into the app. */
 export type ToolContext = {
-  server: McpServer;
+  /** Where the group registers its tools: the server, which keeps each one for a read-only token to lose those that write (1.16, tools.ts). */
+  server: Pick<McpServer, "registerTool">;
   /** The app's address for a path, e.g. linkTo("/profile"). */
   linkTo: (path: string) => string;
   /** The name the client signed in with, e.g. "Claude Code"; "" when unknown. */
@@ -110,6 +111,10 @@ export function postingLine(posting: ShownPosting | FoundPosting, number: number
     // The other places the portal listed to apply at (jobauto fork): url is the best of them, the employer's own first.
     also_listed_at: otherOptions(posting).length > 0 ? otherOptions(posting).map((option) => option.url) : undefined,
     saved: state?.saved || undefined,
+    // For mark_postings and the other tools that take one (E38-3).
+    posting_id: state?.postingId ?? undefined,
+    found_on: state && state.foundOn.length > 0 ? state.foundOn.map((entry) => sourceInfo(entry.portal).name) : undefined,
+    dismissed: state?.dismissed || undefined,
     applied: state?.applicationId ? true : undefined,
     fit: fitLine(state?.score),
     german: german === undefined ? germanLine(germanNeed(textForGerman(posting))) : germanReading(textForGerman(posting), german),
@@ -132,13 +137,19 @@ function germanLine(need: GermanNeed): string | undefined {
   return undefined;
 }
 
+/** A part's text with a role's own sub-headings ("## …" lines among its points) as plain lines, so they can't pass for parts. */
+export const withPlainHeadings = (text: string): string =>
+  text
+    .split("\n")
+    .map((line) => (isHeadingLine(line) ? `${headingText(line)}:` : line))
+    .join("\n");
+
 /** The text of a tailored document's parts, in order, without a letter's sender and signature. */
 export function documentText(units: unknown): string {
   const parsed = unitsSchema.safeParse(units);
   if (!parsed.success) return "";
   return withoutPrivateParts(parsed.data)
-    // A role's own sub-headings ("## …" lines among its points) read as plain lines here, so they can't pass for parts.
-    .map((unit) => `## ${unit.label || unit.id}\n${unit.text.split("\n").map((line) => (isHeadingLine(line) ? `${headingText(line)}:` : line)).join("\n")}`)
+    .map((unit) => `## ${unit.label || unit.id}\n${withPlainHeadings(unit.text)}`)
     .join("\n\n");
 }
 

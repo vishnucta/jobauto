@@ -15,6 +15,8 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { ProfileGerman } from "@/lib/german-need";
 import type { Country } from "@/lib/job-search/countries";
+import { currencyOfCountry } from "@/lib/job-search/currencies";
+import { ESTIMATE_STEPS } from "@/lib/fit-estimate";
 import type { Person } from "@/lib/network";
 import {
   describeSearch,
@@ -23,6 +25,7 @@ import {
   libraryHref,
   portalsLine,
   POSTED_WITHIN,
+  SALARY_STEPS,
   searchChips,
   searchHref,
   type JobSource,
@@ -46,6 +49,7 @@ import { ScoringOffNotice as ScoringOff } from "../scoring-off-notice";
 
 import { FindWorkLinks, type JobsCounts } from "./find-work-links";
 import { PostingResults } from "./posting-results";
+import { AddPosition } from "./add-position";
 import { countryCoverage, RemoteOnlyField, searchCost, SearchFields } from "./search-fields";
 
 /** A group of the profile's search words as Edit search shows them (jobauto fork): "Job titles", each word with why it's there. */
@@ -66,7 +70,7 @@ export type JobsScreenProps = {
   /** The library's filters (E22-5). */
   filters: LibraryFilters;
   /** The library through them: the first page, how many in all, and whether there are more. */
-  library: { postings: ShownPosting[]; total: number; more: boolean };
+  library: { postings: ShownPosting[]; total: number; more: boolean; /** How many the employer list hides (#236). */ employers?: number };
   /** Every kept search, for "Found by". */
   searches: PastSearchDay[];
   /** The search "Found by" names, with what to ask for next; null for none. */
@@ -210,6 +214,8 @@ export function JobsScreen({
         actions={
           <>
             <FindWorkLinks counts={elsewhere} />
+            {/* E40-2: one found where no portal reaches; it needs no portal switched on. */}
+            <AddPosition />
             <Link href={SETTINGS_HREF} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink">
               <SlidersHorizontal size={14} aria-hidden="true" />
               Portals and scoring
@@ -266,7 +272,17 @@ export function JobsScreen({
         {added && <AddedSearch search={added} />}
         {ran && <FoundSearch search={ran} />}
       </div>
-      <LibraryBar filters={filters} searches={searches} counts={counts} countries={countries} archiveDays={archiveDays} profiles={profiles} inField={inField} />
+      <LibraryBar
+        filters={filters}
+        searches={searches}
+        counts={counts}
+        countries={countries}
+        archiveDays={archiveDays}
+        profiles={profiles}
+        inField={inField}
+        // The Salary filter's amounts are in the currency of the country searched (E37-5): the search shown, or the form's for postings that were added (jobauto fork).
+        salaryCurrency={currencyOfCountry(asked.country)}
+      />
       <div className={cn("flex flex-1 flex-col motion-safe:transition-opacity lg:min-h-[360px]", pending && "opacity-60")} aria-busy={pending || undefined}>
         <PostingResults
           // New filters start the list over; a refresh (a portal answering, More, Mark all as seen) only updates it.
@@ -275,6 +291,8 @@ export function JobsScreen({
           total={library.total}
           more={library.more}
           filters={filters}
+          // Hidden in Positions by the employer list, and kept out of the search shown when it ran (#236).
+          leftOutByEmployers={(library.employers ?? 0) + (foundSearch?.portals.reduce((sum, portal) => sum + (portal.employers ?? 0), 0) ?? 0)}
           empty={empty}
           today={today}
           scoreInClaude={scoreInClaude}
@@ -441,6 +459,7 @@ function LibraryBar({
   archiveDays,
   profiles,
   inField,
+  salaryCurrency,
 }: {
   filters: LibraryFilters;
   searches: PastSearchDay[];
@@ -450,6 +469,8 @@ function LibraryBar({
   profiles: { id: string; name: string }[];
   /** One of her profiles is in the reporting field: the "Field" filter is offered (jobauto fork). */
   inField: boolean;
+  /** "EUR": what the Salary filter's amounts are in; empty when the country searched has none known. */
+  salaryCurrency: string;
 }) {
   const router = useRouter();
   const go = (change: Partial<LibraryFilters>) => router.push(libraryHref({ ...filters, ...change }), { scroll: false });
@@ -493,6 +514,25 @@ function LibraryBar({
             {(inField || filters.field) && (
               <FilterChip label="Field" value={filters.field ? "1" : ""} options={[{ value: "", label: "any" }, { value: "1", label: "in your field" }]} onChange={(value) => go({ field: value === "1" })} />
             )}
+            {/* Estimate (#530): the scoring model's fit estimate, at least an amount. A second reading: Covers and Best fit go by coverage. */}
+            <FilterChip
+              label="Estimate"
+              value={filters.estimate ? String(filters.estimate) : ""}
+              options={[{ value: "", label: "any" }, ...[...new Set([...ESTIMATE_STEPS, ...(filters.estimate ? [filters.estimate] : [])])].sort((a, b) => a - b).map((amount) => ({ value: String(amount), label: `at least ${amount}` }))]}
+              onChange={(value) => go({ estimate: value ? Number(value) : null })}
+            />
+            {/* Salary (E37-5): hides what pays under an amount a year, in the currency of the country searched; nothing is removed. */}
+            <FilterChip
+              label="Salary"
+              value={filters.pay ? String(filters.pay) : ""}
+              options={[
+                { value: "", label: "any" },
+                ...[...new Set([...SALARY_STEPS, ...(filters.pay ? [filters.pay] : [])])]
+                  .sort((a, b) => a - b)
+                  .map((amount) => ({ value: String(amount), label: `at least ${[filters.pay === amount ? filters.payCurrency : salaryCurrency, amount.toLocaleString("en-US")].filter(Boolean).join(" ")}` })),
+              ]}
+              onChange={(value) => go(value ? { pay: Number(value), payCurrency: salaryCurrency } : { pay: null, payCurrency: "" })}
+            />
           </FilterChips>
           <FilterChip label="Sort" value={filters.sort} options={[{ value: "fit", label: "Best fit" }, { value: "new", label: "Newest" }]} onChange={(value) => go({ sort: value })} />
         </div>

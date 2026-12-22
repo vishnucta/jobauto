@@ -62,6 +62,8 @@ export async function saveAiChoice({ provider, baseUrl, model }: AiChoice): Prom
     baseUrl: baseUrl || null,
     model: model || null,
     ...(keepsKey ? {} : { apiKeyEnc: null }),
+    // Another provider, address or model: what the last score couldn't reach is no longer what's asked (E37-2).
+    scoringUnreachable: null,
   });
   return { keyState: await aiKeyState(), keyEnding: await aiKeyEnding(), keyRemoved: current.provider === provider && !keepsKey && current.apiKeyEnc !== null };
 }
@@ -265,6 +267,8 @@ export const settingChoicesSchema = z.strictObject({
   fileNamePattern: z.string().max(200).optional(),
   includeRefs: z.boolean().optional(),
   germanOnlyWhenFit: z.boolean().optional(),
+  /** Each role's and project's "Skills · …" line on resumes (E36-3). */
+  entrySkills: z.boolean().optional(),
   documentsToWrite: z.enum(DOCUMENTS_TO_WRITE).optional(),
   nightlyBackup: z.boolean().optional(),
   jobRetentionHours: z.number().refine(isJobRetention).optional(),

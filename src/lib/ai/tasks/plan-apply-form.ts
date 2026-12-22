@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ANSWER_KEYS, ANSWER_LABELS, type AnswerKey } from "@/lib/apply/answers";
 import type { ProfileData } from "@/lib/profile";
 
-import { NO_EM_DASHES, postingForPrompt, profileForPrompt, system, truthfulness, UNTRUSTED_POSTING, type Task } from "./prompt-parts";
+import { houseStyle, postingForPrompt, profileForPrompt, system, truthfulness, UNTRUSTED_POSTING, type Task } from "./prompt-parts";
 
 export const PLAN_APPLY_FORM_VERSION = "plan-apply-form@2";
 
@@ -72,10 +72,10 @@ export type PlanApplyFormInput = {
 const ANSWER_KEY_LIST = ANSWER_KEYS.map((key) => ({ key, holds: ANSWER_LABELS[key] }));
 
 /** Phase A: which saved answer, option or short text goes into each field the matcher left; contact details are never sent. */
-export const planApplyForm: Task<PlanApplyFormInput, FieldAdvice[]> = async (provider, input, { strict, signal }) => {
+export const planApplyForm: Task<PlanApplyFormInput, FieldAdvice[]> = async (provider, input, { strict, signal, guidance }) => {
   const answer = await provider.complete({
     task: "plan-apply-form",
-    system: system(INSTRUCTIONS, truthfulness(strict), NO_EM_DASHES, UNTRUSTED_POSTING),
+    system: system(INSTRUCTIONS, truthfulness(strict), houseStyle({ guidance }), UNTRUSTED_POSTING),
     messages: [
       {
         role: "user",

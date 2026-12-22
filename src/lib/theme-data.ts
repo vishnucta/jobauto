@@ -20,6 +20,18 @@ export const THEME_FIELDS = {
   dateStyle: true,
   photoShape: true,
   photoPosition: true,
+  photoSize: true,
+  highlight: true,
+  pageStyle: true,
+  nameStyle: true,
+  languageStyle: true,
+  edgeBar: true,
+  verticalWord: true,
+  word: true,
+  glow: true,
+  quoteMark: true,
+  scriptHeadline: true,
+  keepsLayout: true,
   structure: true,
 } as const;
 

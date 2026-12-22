@@ -6,6 +6,7 @@ export { guessLevels } from "./guess-levels";
 // A resume import's spelling fixes and suggested sub-headings (jobauto fork).
 export { fixSpelling } from "./fix-spelling";
 export { groupPoints } from "./group-points";
+export { translateProfile } from "./translate-profile";
 export type { TaskOptions } from "./prompt-parts";
 export { refineChat, type ChatTurn } from "./refine-chat";
 export { regenerateUnit } from "./regenerate-unit";

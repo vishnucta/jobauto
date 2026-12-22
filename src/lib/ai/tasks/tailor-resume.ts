@@ -17,10 +17,11 @@ import type { JsonCompletionRequest } from "../provider";
 import {
   applicationFacts,
   candidateFacts,
-  CREATIVITY,
+  creativityRule,
+  guidance,
+  houseStyle,
   jobForPrompt,
   languageRule,
-  NO_EM_DASHES,
   profileForPrompt,
   requirementTexts,
   servedRequirements,
@@ -29,9 +30,10 @@ import {
   truthfulness,
   UNTRUSTED_POSTING,
   type Task,
+  writtenWith,
 } from "./prompt-parts";
 
-const TAILOR_RESUME_VERSION = "tailor-resume@10";
+const TAILOR_RESUME_VERSION = "tailor-resume@11";
 
 /** A bullet, and which requirements it serves (E30-4); a plain line from a model that leaves them out. */
 // Nullable as well as optional: strict JSON schemas (zodResponseFormat) refuse a field that's only optional.
@@ -50,13 +52,15 @@ const answerSchema = z.object({
   education: z.array(z.object({ id: z.string(), notes: z.string() })),
 });
 
-const INSTRUCTIONS = `You tailor a candidate's resume to one job, as JSON.
+// The format (E39-1): what the answer holds, which its schema and the code depend on. How to write
+// it, the lengths and the style, is the prompt's guidance (src/lib/ai/guidance.ts).
+export const TAILOR_RESUME_FORMAT = `You tailor a candidate's resume to one job, as JSON.
 
-- summary: 2–3 sentences in the first person without "I" at the start of every sentence, about the candidate as this job would see them.
-- roles: every role from the profile, by id, with 2–5 bullets each, volunteering too. Lead with what this job cares about, keep each bullet to one line, and start with a verb.
-- projects: every project from the profile, by id, with 1–3 bullets each, written like the roles' bullets: what was built and what it shows that this job cares about.
-- skills: the candidate's own skills, most relevant to this job first. Copy their names exactly as the profile spells them, even when everything else is in another language; you may leave out ones that don't help.
-- education: every entry by id, with its notes shortened or left empty.
+- summary: the candidate as this job would see them.
+- roles: every role from the profile, by id, with its bullets, volunteering too.
+- projects: every project from the profile, by id, with its bullets.
+- skills: the candidate's own skills. Copy their names exactly as the profile spells them, even when everything else is in another language; you may leave out ones that don't help.
+- education: every entry by id, with its notes.
 - The profile's certifications, publications and otherSections go on the resume word for word, so don't answer with them; the summary may mention them.
 - Each bullet is {"text", "serves"}, and summaryServes is the summary's serves.
 - A bullet in the profile that starts with "## " is a sub-heading for the bullets after it. For a role or project that has them, keep each sub-heading as a bullet of its own (still starting with "## "), in the profile's order and saying the same thing in the resume's language, with one to three bullets under each taken from the bullets the profile has under it; such a role may have more than five bullets in all. Never move a bullet under another sub-heading, never invent or reword a sub-heading, and leave a sub-heading out only with all its bullets.`;
@@ -97,18 +101,20 @@ export const tailorResume: Task<TailorInput, Unit[]> = async (provider, { profil
   // The language it's written in: the one chosen, else the posting's. The model is told it outright: it sees what was read from the posting, not the posting, so "the posting's language" would leave it guessing, and the English profile wins.
   const language = options.language ?? extracted.language;
   const labels = documentLabels(language);
+  const instructions = system(
+    TAILOR_RESUME_FORMAT,
+    SERVES_RULE,
+    guidance("tailor-resume", options),
+    truthfulness(options.strict),
+    candidateFacts(profile, facts),
+    creativityRule(options),
+    languageRule(language),
+    UNTRUSTED_POSTING,
+    houseStyle(options),
+  );
   const request: JsonCompletionRequest<Answer> = {
     task: "tailor-resume",
-    system: system(
-      INSTRUCTIONS,
-      SERVES_RULE,
-      truthfulness(options.strict),
-      candidateFacts(profile, facts),
-      CREATIVITY[options.creativity],
-      languageRule(language),
-      UNTRUSTED_POSTING,
-      NO_EM_DASHES,
-    ),
+    system: instructions,
     messages: [
       {
         role: "user",
@@ -158,7 +164,7 @@ export const tailorResume: Task<TailorInput, Unit[]> = async (provider, { profil
   // E6-6: in strict mode, note what the profile and posting don't back.
   return {
     data: options.strict ? guardUnits(units, inLanguage(guardSources(profile, extracted, posting, facts), language)) : units,
-    promptVersion: TAILOR_RESUME_VERSION,
+    promptVersion: writtenWith(TAILOR_RESUME_VERSION, instructions, options),
   };
 };
 

@@ -30,9 +30,12 @@ type Connection =
  */
 export function ScoringSection({
   initial,
+  scoringModel = null,
   notice,
 }: {
   initial: ScoringView;
+  /** The model scoring has for itself (E37-6), or null while it uses the main provider's. */
+  scoringModel?: string | null;
   /** "Scoring is off" while a profile has no levels (jobauto fork), under the intro. */
   notice?: ReactNode;
 }) {
@@ -69,7 +72,9 @@ export function ScoringSection({
     <>
       <SettingsSectionIntro title="Scoring">
         Which model judges how well a posting fits a profile, for Score in Positions, New application and the job agent. Every model answers the same questions,
-        and Dossier adds the answers up the same way. Drafts are always written by your AI model.
+        and Dossier adds the answers up the same way. Drafts are always written by your AI model. What it finds shows as the requirements a posting covers, which
+        sorts and filters, and as a fit estimate out of 100 beside it: the answers added up, with the part each gave. It&apos;s the model&apos;s estimate of
+        the fit, nothing more.
       </SettingsSectionIntro>
       {notice}
 
@@ -107,6 +112,7 @@ export function ScoringSection({
       <ChosenModel
         scorer={view.scorer}
         keyState={view.keys[view.scorer] ?? null}
+        scoringModel={scoringModel}
         connection={connection}
         onSaveKey={saveKey}
         onTest={() => void test()}
@@ -134,6 +140,7 @@ export function ScoringSection({
 function ChosenModel({
   scorer,
   keyState,
+  scoringModel,
   connection,
   onSaveKey,
   onTest,
@@ -141,6 +148,8 @@ function ChosenModel({
 }: {
   scorer: Scorer;
   keyState: ScoringView["keys"][Scorer] | null;
+  /** The model set for scoring in AI provider (#170), when it differs from the main one. */
+  scoringModel: string | null;
   connection: Connection;
   onSaveKey: (change: { action: "set"; value: string } | { action: "clear" }) => Promise<boolean>;
   onTest: () => void;
@@ -160,7 +169,7 @@ function ChosenModel({
           <KeyField label={info.key.label} keyState={keyState ?? "none"} envName={info.key.envName ?? ""} getKey={info.key.getKey} onSave={onSaveKey} />
         ) : (
           <p className="text-sm text-muted">
-            It uses the model chosen in{" "}
+            {scoringModel ? `Scores with ${scoringModel}, set in` : "It uses the model chosen in"}{" "}
             <Link href="/settings?section=ai" className="underline underline-offset-2 hover:text-ink">
               Settings → AI provider
             </Link>

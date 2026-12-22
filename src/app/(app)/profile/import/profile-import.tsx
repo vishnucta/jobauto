@@ -326,7 +326,7 @@ function Preview({
         </Section>
       )}
 
-      {basics.length > 0 && (
+      {(basics.length > 0 || profile.links.length > 0) && (
         <Section title="Basics">
           <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5 text-sm">
             {basics.map(([field, value]) => (
@@ -339,6 +339,13 @@ function Preview({
                     value
                   )}
                 </dd>
+              </div>
+            ))}
+            {/* Its links (E36-1), each under what it's called. */}
+            {profile.links.map((link) => (
+              <div key={link.url} className="contents">
+                <dt className="text-muted">{link.label}</dt>
+                <dd className="break-all">{link.url}</dd>
               </div>
             ))}
           </dl>

@@ -37,7 +37,7 @@ import { LanguagesSection, SkillsSection, type SkillOrder } from "./skills-secti
 import { StrengthMeter } from "./strength-meter";
 import { SummarySection } from "./summary-section";
 import { SectionNav, type SectionStatus } from "./section-nav";
-import { ProfileIdProvider } from "./profile-id";
+import { AskedEntryProvider, ProfileIdProvider } from "./profile-id";
 import { ProfileSwitcher, type ProfileChoice } from "./profile-switcher";
 import { LevelsField } from "./levels-field";
 import { WorkplaceField } from "./workplace-field";
@@ -62,7 +62,10 @@ export function ProfileEditor({
   sections,
   roleUsage,
   demand,
+  entry = null,
 }: {
+  /** The entry `?entry=` asks for (E36-11): its card starts open. */
+  entry?: string | null;
   profileId: string;
   /** Every profile, for the switcher (E24-2). */
   profiles: ProfileChoice[];
@@ -166,6 +169,7 @@ export function ProfileEditor({
 
   return (
     <ProfileIdProvider value={profileId}>
+      <AskedEntryProvider value={entry}>
     <TrackSaveContext value={saves.track}>
       <PageHeader
         title="Your profile"
@@ -293,6 +297,7 @@ export function ProfileEditor({
         <SearchWordsPanel profile={profile} />
       </div>
     </TrackSaveContext>
+      </AskedEntryProvider>
     </ProfileIdProvider>
   );
 }

@@ -6,7 +6,7 @@ import type { ProfileData } from "@/lib/profile";
 
 import { factSources, guardSources, unverifiedFacts } from "../fact-guard";
 
-import { applicationFacts, candidateFacts, CREATIVITY, jobForPrompt, NO_EM_DASHES, postingForPrompt, profileForPrompt, system, truthfulness, UNTRUSTED_POSTING, type Task } from "./prompt-parts";
+import { applicationFacts, candidateFacts, creativityRule, houseStyle, jobForPrompt, postingForPrompt, profileForPrompt, system, truthfulness, UNTRUSTED_POSTING, type Task } from "./prompt-parts";
 
 // @2 (jobauto fork): her standard answers (start date, notice period, salary, permit, German course), never made up.
 export const PREPARE_CALL_VERSION = "prepare-call@2";
@@ -61,7 +61,7 @@ export const prepareCall: Task<PrepareCallInput, CallPrep> = async (provider, in
   ];
   const answer = await provider.complete({
     task: "prepare-call",
-    system: system(INSTRUCTIONS, `The candidate's German: ${german}.`, truthfulness(options.strict), candidateFacts(profile, facts), CREATIVITY[options.creativity], UNTRUSTED_POSTING, NO_EM_DASHES),
+    system: system(INSTRUCTIONS, `The candidate's German: ${german}.`, truthfulness(options.strict), candidateFacts(profile, facts), creativityRule(options), UNTRUSTED_POSTING, houseStyle(options)),
     messages: [
       {
         role: "user",

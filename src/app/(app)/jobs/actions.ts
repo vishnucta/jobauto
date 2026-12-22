@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { action, ActionError } from "@/lib/action";
@@ -8,7 +9,7 @@ import { isAiUsable } from "@/lib/ai/config";
 import { handOffFoundPosting, handsOffToClaude } from "@/lib/connector/handoff";
 import { loadJobSearchConfig, portalSetup, savePortals } from "@/lib/job-search/config";
 import { fullText } from "@/lib/job-search/find";
-import { foundPostingSchema, LIBRARY_SHOWS, LIBRARY_SORTS, POSTED_WITHIN, searchQuerySchema, sourceIdSchema } from "@/lib/job-search/search";
+import { dismissReasonOf, foundPostingSchema, LIBRARY_SHOWS, LIBRARY_SORTS, PAY_MIN_MOST, POSTED_WITHIN, safeLink, searchQuerySchema, sourceIdSchema } from "@/lib/job-search/search";
 import { startPreparing } from "@/lib/jobs/prepare-application";
 import { scoreProfilesSchema, startScoring } from "@/lib/jobs/score-posting";
 import { scoreLevelsProblem, type LevelsProblem } from "@/lib/profiles";
@@ -16,7 +17,7 @@ import { libraryIds, listLibrary, markAllSeen, markSeen, splitPosting } from "@/
 import { peopleAt } from "@/lib/network-data";
 import { COVERS } from "@/lib/posting-coverage";
 import { removeSearch, retryPortal, runSearch, showMoreFor } from "@/lib/posting-searches";
-import { dismissPosting, savePosting, storePosting, unmarkPosting } from "@/lib/postings";
+import { addPosition, dismissPosting, savePosting, setDismissReason, storePosting, unmarkPosting } from "@/lib/postings";
 import { scoringProblem } from "@/lib/scoring";
 import { loadScoringConfig } from "@/lib/scoring/config";
 
@@ -54,6 +55,11 @@ const libraryFilters = z.object({
   sort: z.enum(LIBRARY_SORTS).default("fit"),
   // "In your field" (jobauto fork, field-match.ts).
   field: z.boolean().optional(),
+  /** The Salary filter (E37-5); none from a screen that predates it. */
+  pay: z.number().int().positive().max(PAY_MIN_MOST).nullable().default(null),
+  payCurrency: z.string().regex(/^([A-Z]{3})?$/).default(""),
+  /** The Estimate filter (#530); none from a screen that predates it. */
+  estimate: z.number().int().min(1).max(100).nullable().default(null),
 });
 
 /** "Show more" in the library: its next page through the same filters, with who she knows at its employers (jobauto fork). */
@@ -164,6 +170,12 @@ export const prepareApplication = action(z.object({ posting: foundPostingSchema 
   return { postingId: stored.id, ...(await startPreparing(stored.id)) };
 });
 
+/** A dismissed posting's reason (E38-4): given, changed, or taken away with an empty one. */
+export const saveDismissReason = action(postingRef.extend({ reason: z.string().max(1000) }), async ({ reason, ...ref }) => {
+  if (!(await setDismissReason(ref, reason))) throw new ActionError("That posting isn't dismissed any more.");
+  return { reason: dismissReasonOf(reason) };
+});
+
 /** Brings a dismissed posting back, into Saved again when it was there (Undo). */
 export const restorePosting = action(postingRef.extend({ saved: z.boolean() }), async ({ saved, ...ref }) => {
   await unmarkPosting(ref, "dismissed", { saved });
@@ -190,3 +202,29 @@ export const startScoringPosting = action(
     return { jobId: await startScoring(posting, profiles) };
   },
 );
+
+/**
+ * "Add a position" (E40-2, plan K2): one found where no portal reaches, kept
+ * under Saved as added by the user. Nothing goes to an AI model. Returns its
+ * id, and whether it was there already.
+ */
+export const addPositionByHand = action(
+  z.object({
+    title: z.string().trim().max(500),
+    company: z.string().trim().max(300),
+    url: z.string().trim().max(2000),
+    place: z.string().trim().max(300),
+    salary: z.string().trim().max(200),
+    description: z.string().max(100_000).default(""),
+  }),
+  async (input, { toast }) => {
+    if (!input.title && !input.company) throw new ActionError("Give the title or the company.");
+    const url = input.url ? safeLink(/^https?:\/\//i.test(input.url) ? input.url : `https://${input.url}`) : "";
+    if (input.url && !url) throw new ActionError("That link isn't a web address.");
+    const added = await addPosition({ ...input, url });
+    toast(added.again ? "That position is already in Saved." : "Added to Saved.");
+    revalidatePath("/jobs");
+    return added;
+  },
+);
+

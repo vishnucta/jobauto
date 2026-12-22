@@ -88,6 +88,8 @@ describe("deleteEverything (E10-8)", () => {
     // A posting pasted for Claude chat, and the connector, which goes off (#221).
     await prisma().claudePaste.create({ data: { text: "A posting", expiresAt: new Date(Date.now() + 60_000) } });
     await prisma().setting.create({ data: { key: "connectorEnabledAt", value: "2026-10-23T09:00:00.000Z" } });
+    // And its personal tokens (E38-5).
+    await prisma().personalToken.create({ data: { name: "Script", hash: "a".repeat(64), passwordFingerprint: "fingerprint" } });
     // And the tokens AI requests used (#290).
     await prisma().aiUsage.create({ data: { task: "extract-posting", provider: "ANTHROPIC", model: "claude-sonnet-5", inputTokens: 900, outputTokens: 300 } });
     // And the sections the user made (#298).
@@ -109,6 +111,7 @@ describe("deleteEverything (E10-8)", () => {
       prisma().employer.count(),
       prisma().attachment.count(),
       prisma().claudePaste.count(),
+      prisma().personalToken.count(),
       prisma().application.count(),
       prisma().document.count(),
       prisma().skill.count(),
@@ -124,11 +127,12 @@ describe("deleteEverything (E10-8)", () => {
       prisma().aiUsage.count(),
       prisma().theme.count({ where: { builtIn: false } }),
     ]);
-    expect(counts).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(counts).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(await prisma().agentSearch.count()).toBe(0);
     expect(await prisma().agentCandidateSearch.count()).toBe(0);
     expect(await prisma().connection.count()).toBe(0);
-    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(14);
+    // Upstream's 16 and the fork's Lebenslauf and My Design.
+    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(18);
     expect(await readdir(dataDir.path)).toEqual([]);
   });
 

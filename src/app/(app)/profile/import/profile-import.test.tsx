@@ -35,6 +35,7 @@ const profile: ImportedProfile = importedProfileSchema.parse({
   leftOut: [],
   levels: null,
   basics: { name: "John Doe", city: "Utrecht" },
+  links: [],
   skills: [
     { name: "Figma", found: true },
     { name: "Service design", found: false },

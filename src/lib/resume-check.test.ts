@@ -100,8 +100,10 @@ const row = (overrides: Partial<Row> = {}): Row => ({
 function resumeLines(content: ResumeContent, labels: DocumentLabels = ENGLISH_LABELS, split = false): string[] {
   const ascii = (line: string) => line.replace(/[^\x20-\x7e]/g, "-");
   const entry = (title: string, at: string, dates: string, bullets: string[]) => [`${title}, ${at} ${dates}`, ...bullets];
+  // Each contact detail as it's printed: its text (a link by what it's called, E36-2).
+  const contacts = content.contacts.map((item) => item.text);
   const sidebar = [
-    ...(split ? [labels.contact, ...content.contacts] : []),
+    ...(split ? [labels.contact, ...contacts] : []),
     ...(content.skills ? [labels.skills, content.skills] : []),
     ...(content.languages ? [labels.languages, content.languages] : []),
   ];
@@ -116,7 +118,7 @@ function resumeLines(content: ResumeContent, labels: DocumentLabels = ENGLISH_LA
       : []),
     ...(content.publications.length ? [labels.publications, ...content.publications.map((entry) => entry.citation)] : []),
   ];
-  return [content.name, content.headline, ...(split ? [] : [content.contacts.join("  -  ")]), ...(split ? [...sidebar, ...main] : [...main, ...sidebar])]
+  return [content.name, content.headline, ...(split ? [] : [contacts.join("  -  ")]), ...(split ? [...sidebar, ...main] : [...main, ...sidebar])]
     .filter(Boolean)
     .map(ascii);
 }

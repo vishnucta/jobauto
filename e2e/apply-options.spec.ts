@@ -59,7 +59,7 @@ test("offers the employer's own listing in the Find the employer's posting panel
   await expect(list.getByRole("listitem").first()).toContainText("Ledgerly Careers · ledgerly.jobs.personio.de");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/options-apply-desktop.png`, fullPage: true });
   await list.getByRole("button", { name: "Use this link: Ledgerly Careers" }).click();
-  await expect(page.getByRole("status")).toContainText("Link saved. It goes to the employer's own page now (ledgerly.jobs.personio.de)");
+  await expect(page.getByRole("status").filter({ hasText: "Link saved." })).toContainText("Link saved. It goes to the employer's own page now (ledgerly.jobs.personio.de)");
   await expect(page.getByRole("region", { name: "How to send this application" })).toContainText("This employer takes applications on its own page (Personio, ledgerly.jobs.personio.de).");
   expect((await sql<{ postingUrl: string }>(`SELECT "postingUrl" FROM "Application" WHERE id = $1`, [applicationId]))[0].postingUrl).toBe(OWN);
   // The posting Positions keeps is left as it was found.

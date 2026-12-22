@@ -31,7 +31,7 @@ afterAll(() => prisma().$disconnect());
 describe("setDocumentLook", () => {
   it("records the language the documents are written in, as the list spells it", async () => {
     await setDocumentLook("app-1", { language: "german" });
-    expect(await application()).toMatchObject({ language: "German", followThemeLayout: false, showPhoto: null });
+    expect(await application()).toMatchObject({ language: "German", followThemeLayout: null, showPhoto: null });
     await setDocumentLook("app-1", { language: " Chinese (simplified) " });
     expect((await application()).language).toBe("Chinese (Simplified)");
   });

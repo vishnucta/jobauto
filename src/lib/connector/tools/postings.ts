@@ -74,11 +74,12 @@ const SEARCH_GONE = "That search is no longer kept. Search again.";
 
 /** A posting from a list as Claude sees it: by its posting_id, with the application made from it, and its mark when it's in her field (field-match.ts). */
 function keptLine(posting: ShownPosting, german: ProfileGerman, inField = false) {
-  const { number, applied, ...line } = postingLine(posting, 0, german);
+  // Its posting_id leads; since 1.16 every posting line has one (kit.ts).
+  const { number, applied, posting_id, ...line } = postingLine(posting, 0, german);
   void number;
   void applied;
   return {
-    posting_id: posting.state.postingId ?? undefined,
+    posting_id,
     ...line,
     // A word match until it's scored, and it can be wrong: the user reads the posting before applying.
     in_your_field: inField && fieldMatch(posting) ? fieldLabel(coverageOf(posting.state.score)) : undefined,

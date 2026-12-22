@@ -9,6 +9,7 @@ import {
   POSTED_WITHIN,
   postingKey,
   searchPortalSchema,
+  showsForSalary,
   type FoundPosting,
   type LibraryFilters,
   type SearchPortal,
@@ -19,6 +20,10 @@ import { fieldMatch } from "@/lib/field-match";
 import { mergedOptions, optionsFromColumn } from "@/lib/job-search/apply-options";
 import { foundFromPosting, optionsColumn, postingStates } from "@/lib/postings";
 import { byBestFit, coverageOf, passes } from "@/lib/posting-coverage";
+import { fitEstimateOf } from "@/lib/fit-estimate";
+import { excludedEmployer } from "@/lib/job-search/employers";
+import { payColumns, payFromText } from "@/lib/pay";
+import { loadSettings } from "@/lib/settings-data";
 import { prisma } from "@/lib/prisma";
 
 // The positions library (E22-5, #391): every posting a search finds, kept
@@ -40,6 +45,8 @@ function fieldsOf(found: FoundPosting) {
     place: found.place,
     remote: found.remote,
     salary: found.salary,
+    // As numbers, a year (E37-3): what the source gave, or what its text says without doubt.
+    ...payColumns(found.pay ?? payFromText(found.salary)),
     postedAt: found.postedAt ? new Date(found.postedAt) : null,
     url: found.url,
     via: found.via,
@@ -147,7 +154,7 @@ async function fillIn(shownId: string, other: FoundPosting, now: Date, db: Db): 
   const data: Prisma.PostingUpdateInput = shown.lastFoundAt < now ? { lastFoundAt: now } : {};
   if (!shown.dismissedAt && !shown.removedAt) {
     if (!shown.complete && (other.complete || other.description.length > shown.description.length)) Object.assign(data, { description: other.description, complete: other.complete });
-    if (!shown.salary && other.salary) data.salary = other.salary;
+    if (!shown.salary && other.salary) Object.assign(data, { salary: other.salary, ...payColumns(other.pay ?? payFromText(other.salary)) });
     if (!shown.postedAt && other.postedAt) data.postedAt = new Date(other.postedAt);
     // The places the other lists to apply at, its own link among them (jobauto fork): the shown one's link stays.
     const options = mergedOptions({ url: shown.url, applyOptions: optionsFromColumn(shown.applyOptions) }, { applyOptions: [...(other.url ? [{ name: other.via, url: other.url }] : []), ...(other.applyOptions ?? [])] });
@@ -264,15 +271,16 @@ function whereOf(filters: LibraryFilters, now: Date): Prisma.PostingWhereInput {
 export async function listLibrary(
   filters: LibraryFilters,
   { now = new Date(), offset = 0, focus, db = prisma }: { now?: Date; offset?: number; focus?: string | null; db?: Db } = {},
-): Promise<{ postings: ShownPosting[]; total: number; more: boolean }> {
-  const shown = await readLibrary(filters, now, db);
+): Promise<{ postings: ShownPosting[]; total: number; more: boolean; /** How many the employer list hides (#236). */ employers: number }> {
+  const hidden = { employers: 0 };
+  const shown = await readLibrary(filters, now, db, hidden);
   const at = focus && offset === 0 ? shown.findIndex((posting) => postingKey(posting) === focus) : -1;
   const end = at >= LIBRARY_PAGE ? Math.ceil((at + 1) / LIBRARY_PAGE) * LIBRARY_PAGE : offset + LIBRARY_PAGE;
-  return { postings: shown.slice(offset, end), total: shown.length, more: end < shown.length };
+  return { postings: shown.slice(offset, end), total: shown.length, more: end < shown.length, employers: hidden.employers };
 }
 
 /** Every posting the filters show, in order, with its state. */
-async function readLibrary(filters: LibraryFilters, now: Date, db: Db): Promise<ShownPosting[]> {
+async function readLibrary(filters: LibraryFilters, now: Date, db: Db, hidden: { employers: number } = { employers: 0 }): Promise<ShownPosting[]> {
   const byWhen = filters.tab === "positions" && (filters.show === "saved" || filters.show === "dismissed");
   const orderBy: Prisma.PostingOrderByWithRelationInput[] = !byWhen
     ? [{ lastFoundAt: "desc" }, { postedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }]
@@ -280,6 +288,16 @@ async function readLibrary(filters: LibraryFilters, now: Date, db: Db): Promise<
       ? [{ savedAt: "desc" }]
       : [{ dismissedAt: "desc" }];
   let rows: Posting[] = await db.posting.findMany({ where: whereOf(filters, now), orderBy });
+  // Employers the user leaves out (#236) are hidden where postings wait to be looked at, as the list is now: a change
+  // applies to what's already here. What the user saved, applied for or dismissed stays where they put it.
+  if (filters.tab === "archive" || filters.show === "open" || filters.show === "new") {
+    const { excludedEmployers } = await loadSettings(db);
+    if (excludedEmployers.length > 0) {
+      const kept = rows.filter((row) => row.savedAt !== null || row.applicationId !== null || !excludedEmployer(row.company, excludedEmployers));
+      hidden.employers = rows.length - kept.length;
+      rows = kept;
+    }
+  }
   const several = (foundSearchIds(filters.found)?.length ?? 0) > 1;
   if (filters.found && filters.found !== FOUND_BY_AGENT && !several && !byWhen) {
     const finds = await db.postingFind.findMany({ where: { searchId: filters.found }, orderBy: [{ foundAt: "asc" }, { id: "asc" }], select: { postingId: true } });
@@ -293,6 +311,10 @@ async function readLibrary(filters: LibraryFilters, now: Date, db: Db): Promise<
   // Coverage (E32-2): "Fits Backend" goes by that profile's score, else each posting's best.
   const coverageFor = (posting: ShownPosting) => coverageOf(filters.fits ? posting.state.scores.find((fit) => fit.profileId === filters.fits) : posting.state.score);
   if (filters.covers !== "any") shown = shown.filter((posting) => passes(coverageFor(posting), filters.covers));
+  // Estimate (#530): at least the amount, by the same profile's score as Covers; one without an estimate doesn't pass.
+  if (filters.estimate) shown = shown.filter((posting) => (fitEstimateOf(filters.fits ? posting.state.scores.find((fit) => fit.profileId === filters.fits) : posting.state.score)?.score ?? -1) >= filters.estimate!);
+  // Salary (E37-5): under the amount is hidden, not removed; without a salary as numbers, or in another currency, stays.
+  if (filters.pay) shown = shown.filter((posting) => showsForSalary(posting, filters.pay!, filters.payCurrency));
   // Best fit (E32-2): the order read so far breaks ties, so the newest found (or saved, or a search's own order) comes first.
   if (filters.sort === "fit") {
     shown = shown

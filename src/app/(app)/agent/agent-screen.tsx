@@ -9,6 +9,7 @@ import { NOT_SCORED_ANEW, OlderReasons } from "@/components/fit-details";
 import { FilterChip, FilterChips, listingList, listingPreview, ListingRow, listingScreen, listingSplit, ListingTabs, PreviewBody, PreviewCard, PreviewFacts, PreviewHeader, PreviewReasons, RowTag, SourceBar } from "@/components/listing";
 import { PageHeader } from "@/components/page-header";
 import { ScoreRing } from "@/components/score-ring";
+import { FitEstimateBadge, FitEstimateDetails } from "@/components/fit-estimate";
 import { linksAttribution, SourceAttribution } from "@/components/source-attribution";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -250,7 +251,11 @@ export function AgentScreen({
                       onClick={() => setSelectedId(candidate.id)}
                       lead={
                         candidate.coverage.total > 0 ? (
-                          <ScoreRing hit={candidate.coverage.hit} total={candidate.coverage.total} />
+                          // The fit estimate under it (#530), when the engine added the score up.
+                          <span className="flex flex-col items-center gap-1">
+                            <ScoreRing hit={candidate.coverage.hit} total={candidate.coverage.total} />
+                            {candidate.estimate && <FitEstimateBadge score={candidate.estimate.score} />}
+                          </span>
                         ) : (
                           <span aria-hidden="true" className="block h-7 w-11 rounded-full border border-dashed border-line-strong" />
                         )
@@ -317,8 +322,13 @@ function AgentPreview({
   onDismiss: () => void;
 }) {
   const headingId = useId();
+  // With the estimate shown, what capped it is said there, with the number (#530).
+  const capped = candidate.estimate?.breakdown.cap?.reason;
   // Each factor for or against by its points; an older score's lines as they are (jobauto fork).
-  const reasons = [...candidate.reasons.map(factorReason), ...candidate.redFlags.map((text) => ({ text: withoutPoints(text), good: false }))];
+  const reasons = [
+    ...candidate.reasons.map(factorReason),
+    ...candidate.redFlags.filter((text) => !capped || withoutPoints(text) !== capped).map((text) => ({ text: withoutPoints(text), good: false })),
+  ];
   const kicker = tab === "drafts" ? `Draft ready · ${candidate.origin}` : tab === "finds" ? `Best find · ${candidate.origin}` : (candidate.why ?? candidate.origin);
   return (
     <section
@@ -380,6 +390,7 @@ function AgentPreview({
               </p>
             </div>
           </div>
+          {candidate.estimate && !candidate.older && <FitEstimateDetails estimate={candidate.estimate} />}
           {candidate.older ? <OlderReasons lines={[...candidate.reasons, ...candidate.redFlags]} /> : reasons.length > 0 && <PreviewReasons reasons={reasons} />}
         </PreviewCard>
         <PreviewCard label="Facts">

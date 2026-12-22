@@ -227,7 +227,10 @@ export const serpapiNoResults = {
 /** What SerpApi says to a key it doesn't know, with a 401. */
 export const serpapiKeyError = { error: "Invalid API key. Your API key should be here: https://serpapi.com/manage-api-key" };
 
-/** FreeHire's agent search: full plain-text descriptions in the list. */
+/**
+ * FreeHire's agent search: full plain-text descriptions in the list. Since December 2026 a job it takes from
+ * LinkedIn or Dice has an empty `url` and its link in `apply_url`, which goes through freehire.me (public issue 186).
+ */
 export const freehirePage = {
   data: [
     {
@@ -249,11 +252,12 @@ export const freehirePage = {
     },
     {
       public_slug: "ux-researcher-northwind",
-      source: "lever",
+      source: "linkedin",
       title: "UX Researcher",
       company: "Northwind Studio",
       location: "Berlin",
-      url: "javascript:alert(1)",
+      url: "",
+      apply_url: "https://freehire.me/api/v1/jobs/ux-researcher-northwind/apply",
       work_mode: "onsite",
       posted_at: "not a date",
       description: null,

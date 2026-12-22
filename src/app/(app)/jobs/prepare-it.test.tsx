@@ -45,6 +45,7 @@ const state: PostingState = {
   new: false,
   saved: true,
   dismissed: false,
+  dismissReason: "",
   applicationId: null,
   score: null,
   scores: [],

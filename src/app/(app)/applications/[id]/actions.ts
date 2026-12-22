@@ -1,5 +1,7 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -8,10 +10,9 @@ import { DocumentKind, Tone } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { isAiConfigured } from "@/lib/ai/config";
 import { profileUnits } from "@/lib/ai/tasks/tailor-resume";
-import { trimmedSchema, unitsSchema } from "@/lib/application-data";
 import { loadDocuments, readJson } from "@/lib/application-documents";
 import { addApplicationNote, deleteApplicationNote, noteBody, restoreApplicationNote, updateApplicationNote } from "@/lib/application-notes";
-import { leaveOut, PART_GONE, putBack, saveUnitText } from "@/lib/document-edits";
+import { byHand, leaveOut, PART_GONE, putBack, saveUnitText } from "@/lib/document-edits";
 import { goBackToVersions, listDocumentVersions, loadDocumentVersion, restoreDocumentVersion } from "@/lib/document-history";
 import { documentLabels } from "@/lib/document-labels";
 import { setDocumentLook } from "@/lib/document-look";
@@ -19,7 +20,7 @@ import { restoreUnitText, sendChatMessage, startLanguageRewrite, startUnitRewrit
 import { updateDocuments } from "@/lib/document-units";
 import { putBackEmail, writeApplicationEmail } from "@/lib/email-writing";
 import { DOCUMENT_LABELS } from "@/lib/file-name";
-import { frozenCopySchema, frozenProfile, readFrozenCopy, withSectionFromProfile } from "@/lib/frozen-copy";
+import { changeOwnCopy, frozenProfile, profileOfApplication, readFrozenCopy, sentWith, withSectionFromProfile } from "@/lib/frozen-copy";
 import { followInCalendar, saveInterviewDate } from "@/lib/interview-date";
 import { addNextRound, saveRoundDetails, tickPrepItem, upcomingRound } from "@/lib/interviews";
 import { checkRequirementsJob, checkRequirementsJobKey } from "@/lib/jobs/check-requirements";
@@ -28,16 +29,21 @@ import { cancelJob, findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { writeApplicationJobKey } from "@/lib/jobs/write-application";
 import { writeDocumentJob, writeDocumentJobKey } from "@/lib/jobs/write-document";
 import { letMessageDraftGo, startMessageDraft } from "@/lib/jobs/write-message";
+import { isParagraph, NEW_PARAGRAPH_LABEL, withFrame } from "@/lib/letter-frame";
 import { addMissingSkill } from "@/lib/match-skills";
 import { MESSAGE_KINDS, messageDraftSchema } from "@/lib/message-draft";
 import { saveOfferDetails } from "@/lib/offers";
+import { headerEditSchema, headerOf, partOfUnit, sameEdit, titleLineOf, titleLineSchema, withHeader, withTitleLine } from "@/lib/own-edits";
+import { HEADER_PART } from "@/lib/own-parts";
 import { prisma } from "@/lib/prisma";
 import { loadProfile } from "@/lib/profile-data";
 import { profileUpdate } from "@/lib/profile-update";
 import { applicationProfileId, loadProfileSettings } from "@/lib/profiles";
 import { checkResume, cleanDocumentText } from "@/lib/resume-check";
-import { sectionLayoutSchema, sectionOfUnit } from "@/lib/resume-sections";
+import { sectionLayoutSchema, sectionName, sectionOfUnit, shownSkillIds } from "@/lib/resume-sections";
 import { scoringProblem } from "@/lib/scoring";
+import { unitMoved } from "@/lib/unit-order";
+import { unitName } from "@/lib/unit-text";
 
 const GONE = "That application no longer exists.";
 
@@ -69,11 +75,16 @@ export const setShowPhoto = action(z.object({ id: z.string().min(1), show: z.boo
 });
 
 /** The Sections menu (#297): this resume's own order and which sections are on it. */
-export const setApplicationSections = action(z.object({ id: z.string().min(1), order: sectionLayoutSchema.shape.order, off: sectionLayoutSchema.shape.off, titles: sectionLayoutSchema.shape.titles }), async ({ id, order, off, titles }) => {
+export const setApplicationSections = action(z.object({ id: z.string().min(1), order: sectionLayoutSchema.shape.order, off: sectionLayoutSchema.shape.off, titles: sectionLayoutSchema.shape.titles, links: sectionLayoutSchema.shape.links, entrySkills: sectionLayoutSchema.shape.entrySkills }), async ({ id, order, off, titles, links, entrySkills }) => {
   const application = await prisma.application.findUnique({ where: { id }, select: { sections: true } });
   if (!application) throw new ActionError(GONE);
-  const withReferences = readJson(sectionLayoutSchema, application.sections)?.withReferences;
-  await prisma.application.update({ where: { id }, data: { sections: { order, off, ...(titles ? { titles } : {}), ...(withReferences ? { withReferences } : {}) } } });
+  // What the menu doesn't hold stays as it is: references added by hand, and each entry's own skills (E36-6).
+  const stored = readJson(sectionLayoutSchema, application.sections);
+  const [withReferences, skillsOf] = [stored?.withReferences, stored?.skillsOf];
+  await prisma.application.update({
+    where: { id },
+    data: { sections: { order, off, ...(titles ? { titles } : {}), ...(links ? { links } : {}), ...(entrySkills === undefined ? {} : { entrySkills }), ...(withReferences ? { withReferences } : {}), ...(skillsOf ? { skillsOf } : {}) } },
+  });
   refresh(id);
   return null;
 });
@@ -82,7 +93,7 @@ export const setApplicationSections = action(z.object({ id: z.string().min(1), o
 export const followBaseSections = action(z.object({ id: z.string().min(1) }), async ({ id }) => {
   const application = await prisma.application.findUnique({ where: { id }, select: { frozen: true, profileId: true } });
   if (!application) throw new ActionError(GONE);
-  const sections = application.frozen === null ? Prisma.DbNull : (await loadProfileSettings(application.profileId)).resumeSections;
+  const sections = sentWith(readFrozenCopy(application.frozen)) === null ? Prisma.DbNull : (await loadProfileSettings(application.profileId)).resumeSections;
   await prisma.application.update({ where: { id }, data: { sections } });
   refresh(id);
   return null;
@@ -106,27 +117,27 @@ export const addApplicationSection = action(z.object({ id: z.string().min(1), ke
   const fresh = profileUnits(profile, documentLabels(application.language)).filter((unit) => sectionOfUnit(unit.id, profile) === key);
   const added = new Set(fresh.map((unit) => unit.id));
   const copy = readFrozenCopy(application.frozen);
-  await updateDocuments(id, async (documents, tx) => {
-    const units = documents[DocumentKind.RESUME];
-    if (!units) throw new ActionError(PART_GONE);
-    // A sent resume is drawn from its copy, so the section has to reach that too (#299). Taking one back on that it still holds changes nothing.
-    const holdsIt = copy !== null && units.some((unit) => unit.text.trim() && sectionOfUnit(unit.id, frozenProfile(copy, profile)) === key);
-    if (copy && !holdsIt) {
-      await tx.application.update({ where: { id }, data: { frozen: withSectionFromProfile(copy, profile, key) as unknown as Prisma.InputJsonValue } });
-    }
-    for (const unit of fresh) {
-      const index = units.findIndex((entry) => entry.id === unit.id);
-      if (index < 0) units.push(unit);
-      else if (!units[index].text.trim()) units[index] = unit;
-    }
-  });
-  // Back through here, so they're no longer listed as left out. Written after the document itself: updateDocuments checks it wasn't changed meanwhile.
-  const row = await prisma.document.findUniqueOrThrow({ where: { applicationId_kind: { applicationId: id, kind: DocumentKind.RESUME } }, select: { id: true, trimmed: true } });
-  const trimmed = readJson(trimmedSchema, row.trimmed);
-  const rest = trimmed?.filter((cut) => !(cut.kind === "unit" ? added.has(cut.unit.id) : added.has(cut.unitId)));
-  if (trimmed && rest && rest.length !== trimmed.length) {
-    await prisma.document.update({ where: { id: row.id }, data: { trimmed: rest.length > 0 ? rest : Prisma.DbNull } });
-  }
+  await updateDocuments(
+    id,
+    async (documents, tx, extras) => {
+      const units = documents[DocumentKind.RESUME];
+      if (!units) throw new ActionError(PART_GONE);
+      // A sent resume is drawn from its copy, so the section has to reach that too (#299). Taking one back on that it still holds changes nothing.
+      const holdsIt = copy !== null && units.some((unit) => unit.text.trim() && sectionOfUnit(unit.id, frozenProfile(copy, profile)) === key);
+      if (copy && !holdsIt) {
+        await tx.application.update({ where: { id }, data: { frozen: withSectionFromProfile(copy, profile, key) as unknown as Prisma.InputJsonValue } });
+      }
+      for (const unit of fresh) {
+        const index = units.findIndex((entry) => entry.id === unit.id);
+        if (index < 0) units.push(unit);
+        else if (!units[index].text.trim()) units[index] = unit;
+      }
+      // Back through here, so they're no longer listed as left out.
+      const trimmed = extras.trimmed[DocumentKind.RESUME];
+      if (trimmed) extras.trimmed[DocumentKind.RESUME] = trimmed.filter((cut) => !(cut.kind === "unit" ? added.has(cut.unit.id) : added.has(cut.unitId)));
+    },
+    { version: byHand(`Added the ${sectionName(key, profile.customSections)} section from the profile`) },
+  );
 
   const own = readJson(sectionLayoutSchema, application.sections);
   const layout = own ?? settings.resumeSections;
@@ -148,40 +159,199 @@ export const addApplicationSection = action(z.object({ id: z.string().min(1), ke
 
 /**
  * "Update from profile" (#301): titles, dates, contact details and links as
- * the profile has them now, with what's new in the sections this resume holds.
- * Returns what to put back for Undo, or null when there was nothing to update.
+ * the profile has them now, with what's new in the sections this resume
+ * holds. A part edited by hand on the resume stays as it is, unless `take`
+ * names it (E36-10): then the profile's version comes in, and the part is the
+ * profile's again. Parts the resume added are never touched. Answers with
+ * the version Undo goes back to, or null when there was nothing to update.
  */
-export const updateFromProfile = action(z.object({ id: z.string().min(1) }), async ({ id }) => {
+export const updateFromProfile = action(z.object({ id: z.string().min(1), take: z.array(z.string().max(200)).max(2000).default([]) }), async ({ id, take }) => {
   if (!(await prisma.application.count({ where: { id } }))) throw new ActionError(GONE);
   const { application, liveProfile, resume, includeReferences } = await loadDocuments(id);
   if (!resume) throw new ActionError(PART_GONE);
   const copy = readFrozenCopy(application.frozen);
-  const update = profileUpdate({ copy: copy?.profile ?? null, live: liveProfile, units: resume.units, trimmed: resume.trimmed ?? null, language: application.language, includeReferences });
-  if (!update.changed) return null;
+  const update = profileUpdate({ copy: copy?.profile ?? null, marks: copy ?? undefined, take, live: liveProfile, units: resume.units, trimmed: resume.trimmed ?? null, language: application.language, includeReferences });
+  const taken = copy ? copy.edited.filter((part) => take.includes(part)) : [];
+  if (!update.changed && taken.length === 0) return null;
 
-  await updateDocuments(id, async (documents, tx) => {
-    documents[DocumentKind.RESUME] = update.units;
-    if (copy && update.copy) await tx.application.update({ where: { id }, data: { frozen: { ...copy, profile: update.copy } as unknown as Prisma.InputJsonValue } });
-  });
+  await updateDocuments(
+    id,
+    async (documents, tx) => {
+      documents[DocumentKind.RESUME] = update.units;
+      if (copy && update.copy) {
+        const next = { ...copy, profile: update.copy, edited: copy.edited.filter((part) => !taken.includes(part)) };
+        await tx.application.update({ where: { id }, data: { frozen: next as unknown as Prisma.InputJsonValue } });
+      }
+    },
+    { version: byHand("Updated from the profile", DocumentKind.RESUME) },
+  );
   refresh(id);
-  return { profile: copy?.profile ?? null, units: resume.units };
+  return { undo: await undoVersion(id, DocumentKind.RESUME) };
 });
 
-/** Undo after "Update from profile". */
-export const undoUpdateFromProfile = action(
-  z.object({ id: z.string().min(1), profile: frozenCopySchema.shape.profile.nullable(), units: unitsSchema }),
-  async ({ id, profile, units }) => {
-    const application = await prisma.application.findUnique({ where: { id }, select: { frozen: true } });
+// A change by hand is a version of its document (E36-9): `byHand` (src/lib/document-edits.ts) says so.
+
+/**
+ * The version to go back to in order to take a document's latest change
+ * back: the one before its newest. Every change by hand answers with it, for
+ * Undo on its toast.
+ */
+async function undoVersion(applicationId: string, kind: DocumentKind): Promise<string | null> {
+  const [, previous] = await prisma.documentVersion.findMany({ where: { document: { applicationId, kind } }, orderBy: { createdAt: "desc" }, take: 2, select: { id: true } });
+  return previous?.id ?? null;
+}
+
+/** "Edit" on a tailored resume's header (E36-5): its name, headline and contact details, for this application alone. */
+export const editResumeHeader = action(headerEditSchema.extend({ id: z.string().min(1) }), async ({ id, ...header }) => {
+  let changed = false;
+  await updateDocuments(
+    id,
+    async (_documents, tx) => {
+      const made = await changeOwnCopy(
+        id,
+        (profile) => {
+          const next = withHeader(profile, header);
+          return sameEdit(headerOf(next), headerOf(profile)) ? null : next;
+        },
+        { edited: [HEADER_PART] },
+        tx,
+      );
+      if (made.outcome === "gone") throw new ActionError(GONE);
+      changed = made.outcome === "changed";
+    },
+    { version: () => (changed ? byHand("Edited the name and contact details", DocumentKind.RESUME) : null) },
+  );
+  if (!changed) return null;
+  refresh(id);
+  return { undo: await undoVersion(id, DocumentKind.RESUME) };
+});
+
+/**
+ * Which of a role's or project's skills its "Skills · …" line shows on this
+ * resume, and in which order (E36-6): kept with the resume's sections, so the
+ * profile's links between skills and entries stay as they are. All of them in
+ * the entry's own order is no choice at all, and isn't kept. Says whether
+ * anything changed.
+ */
+async function chooseEntrySkills(tx: Prisma.TransactionClient, id: string, unitId: string, skills: readonly string[]): Promise<boolean> {
+  const application = await tx.application.findUnique({ where: { id }, select: { sections: true, frozen: true, profileId: true } });
+  if (!application) throw new ActionError(GONE);
+  const profile = readFrozenCopy(application.frozen)?.profile ?? (await loadProfile(application.profileId, tx));
+  const entry = [...profile.experience.map((role) => ({ ...role, unit: `experience:${role.id}` })), ...profile.projects.map((project) => ({ ...project, unit: `project:${project.id}` }))].find(({ unit }) => unit === unitId);
+  if (!entry) return false;
+  const own = readJson(sectionLayoutSchema, application.sections);
+  const layout = own ?? (await loadProfileSettings(application.profileId, tx)).resumeSections;
+  const chosen = shownSkillIds({ skillsOf: { [unitId]: [...skills] } }, unitId, entry.skillIds);
+  if (chosen.join("\n") === shownSkillIds(layout, unitId, entry.skillIds).join("\n")) return false;
+
+  const others = Object.entries(layout.skillsOf ?? {}).filter(([key]) => key !== unitId);
+  const skillsOf = Object.fromEntries(chosen.join("\n") === entry.skillIds.join("\n") ? others : [...others, [unitId, chosen]]);
+  const rest = Object.fromEntries(Object.entries(layout).filter(([key]) => key !== "skillsOf"));
+  await tx.application.update({ where: { id }, data: { sections: { ...rest, ...(Object.keys(skillsOf).length > 0 ? { skillsOf } : {}) } } });
+  return true;
+}
+
+/**
+ * "Details" on an entry of a tailored resume: its title line (E36-5: its
+ * title, where, the dates and its link) and, for a role or a project, the
+ * skills its line shows (E36-6), for this application alone. The part is
+ * named after its new title line, as a newly written resume's would be.
+ */
+export const editEntryDetails = action(
+  z.object({ id: z.string().min(1), unitId: z.string().min(1).max(200), line: titleLineSchema, skills: z.array(z.string().max(200)).max(200).optional() }),
+  async ({ id, unitId, line, skills }) => {
+    const application = await prisma.application.findUnique({ where: { id }, select: { language: true } });
     if (!application) throw new ActionError(GONE);
-    const copy = readFrozenCopy(application.frozen);
-    await updateDocuments(id, async (documents, tx) => {
-      documents[DocumentKind.RESUME] = units;
-      if (copy && profile) await tx.application.update({ where: { id }, data: { frozen: { ...copy, profile } as unknown as Prisma.InputJsonValue } });
-    });
+    let said: string | null = null;
+    await updateDocuments(
+      id,
+      async (documents, tx) => {
+        said = null;
+        const made = await changeOwnCopy(
+          id,
+          (profile) => {
+            const now = titleLineOf(profile, unitId);
+            const next = withTitleLine(profile, unitId, line);
+            if (!now || !next) throw new ActionError(PART_GONE);
+            return sameEdit(now, line) ? null : next;
+          },
+          { edited: [partOfUnit(unitId)] },
+          tx,
+        );
+        if (made.outcome === "gone") throw new ActionError(GONE);
+        const unit = documents[DocumentKind.RESUME]?.find((entry) => entry.id === unitId);
+        if (made.outcome === "changed" && unit) {
+          unit.label = profileUnits({ ...made.copy.profile, photo: null }, documentLabels(application.language)).find((entry) => entry.id === unitId)?.label ?? unit.label;
+        }
+        const chose = skills ? await chooseEntrySkills(tx, id, unitId, skills) : false;
+        if (made.outcome === "changed" || chose) said = `Edited the details of the ${unitName(unit ?? { id: unitId, label: "" })}`;
+      },
+      { version: () => (said ? byHand(said, DocumentKind.RESUME) : null) },
+    );
+    if (!said) return null;
     refresh(id);
-    return null;
+    return { undo: await undoVersion(id, DocumentKind.RESUME) };
   },
 );
+
+/**
+ * Moves an entry within its section on a tailored resume (E36-6), or a
+ * paragraph among a letter's paragraphs (E36-8): before another one, or to
+ * the end. Answers with the one that followed it, which is where Undo puts
+ * it back, or null when it's there already.
+ */
+export const moveUnit = action(
+  z.object({ id: z.string().min(1), document: z.enum([DocumentKind.RESUME, DocumentKind.COVER_LETTER]).default(DocumentKind.RESUME), unitId: z.string().min(1).max(200), before: z.string().min(1).max(200).nullable() }),
+  async ({ id, document, unitId, before }) => {
+    const application = await prisma.application.findUnique({ where: { id }, select: { frozen: true, profileId: true } });
+    if (!application) throw new ActionError(GONE);
+    let inSection: (unit: { id: string }) => boolean = isParagraph;
+    if (document === DocumentKind.RESUME) {
+      const profile = await profileOfApplication(application.frozen, application.profileId);
+      const section = sectionOfUnit(unitId, profile);
+      inSection = (unit) => section !== null && sectionOfUnit(unit.id, profile) === section;
+    }
+    let said = "";
+    const moved = await updateDocuments(
+      id,
+      async (documents) => {
+        const units = documents[document];
+        const there = (unit: string | null) => unit === null || units?.some((entry) => entry.id === unit && inSection(entry));
+        if (!units || !there(unitId) || !there(before)) throw new ActionError(PART_GONE);
+        const next = unitMoved(units, unitId, before, inSection);
+        if (!next) return null;
+        said = `Moved the ${unitName(units.find((unit) => unit.id === unitId)!)}`;
+        documents[document] = next.units;
+        return { followed: next.followed };
+      },
+      { version: () => byHand(said) },
+    );
+    if (moved) refresh(id);
+    return moved;
+  },
+);
+
+/**
+ * "Add below" on a letter's greeting or one of its paragraphs (E36-8): a new
+ * paragraph right after it, with what was typed. "Write it" then has the AI
+ * write it from that line, as Regenerate does.
+ */
+export const addLetterParagraph = action(z.object({ id: z.string().min(1), after: z.string().min(1).max(200), text: z.string().trim().min(1, "Write the paragraph, or say what it's for.").max(5000) }), async ({ id, after, text }) => {
+  const unitId = `paragraph:${randomUUID()}`;
+  await updateDocuments(id, async (documents) => {
+    const units = documents[DocumentKind.COVER_LETTER];
+    if (!units) throw new ActionError(PART_GONE);
+    const unit = { id: unitId, label: NEW_PARAGRAPH_LABEL, text };
+    const at = units.findIndex((entry) => entry.id === after && isParagraph(entry));
+    // After that paragraph; after the greeting, or anything else of the frame, is before the first paragraph.
+    const first = units.findIndex(isParagraph);
+    const to = at >= 0 ? at + 1 : first >= 0 ? first : units.length;
+    units.splice(to, 0, unit);
+    documents[DocumentKind.COVER_LETTER] = withFrame(units, {});
+  }, { version: byHand("Added a paragraph") });
+  refresh(id);
+  return { unitId, label: NEW_PARAGRAPH_LABEL };
+});
 
 /**
  * The Theme menu on the Resume and Cover letter tabs (#226, public issue 10):
@@ -189,6 +359,7 @@ export const undoUpdateFromProfile = action(
  * Only their look changes, so nothing is written again.
  */
 export const setApplicationTheme = action(z.object({ id: z.string().min(1), themeId: z.string().min(1) }), async ({ id, themeId }) => {
+  // src/lib/document-look.ts: one that was sent takes the theme into what it was sent with (#299); a copy made by an edit by hand (E36-4) stays live.
   await setDocumentLook(id, { themeId });
   refresh(id);
   return null;
@@ -271,6 +442,7 @@ export const saveUnit = action(
     expected: z.string(),
   }),
   async ({ id, document, unitId, text, expected }) => {
+    // An edit by hand is a version like any other change (E36-9), which saveUnitText makes (src/lib/document-edits.ts).
     const clean = await saveUnitText({ applicationId: id, document, unitId, text, expected });
     refresh(id);
     return { text: clean };
@@ -543,21 +715,35 @@ export const restoreNote = action(
  * what the page limit left out, so "Put back" brings it back to its place.
  * Returns where it is in that list, for Undo.
  */
-export const leaveOutUnit = action(z.object({ id: z.string().min(1), unitId: z.string().min(1) }), async ({ id, unitId }) => {
-  const index = await leaveOut(id, unitId);
-  refresh(id);
-  return { index };
-});
+export const leaveOutUnit = action(
+  z.object({
+    id: z.string().min(1),
+    unitId: z.string().min(1),
+    /** The resume, or the cover letter (E36-8), where any part can be left out, the date, the recipient and the greeting included. */
+    document: z.enum([DocumentKind.RESUME, DocumentKind.COVER_LETTER]).default(DocumentKind.RESUME),
+    /** For a part an older letter only shows (E8-11): its text on screen, kept for Put back. */
+    shown: z.string().trim().max(2000).optional(),
+  }),
+  async ({ id, unitId, document, shown }) => {
+    // Made by src/lib/document-edits.ts, with its version (E36-9), as the Claude connector leaves a part out too.
+    const index = await leaveOut(id, unitId, { document, shown });
+    refresh(id);
+    return { index };
+  },
+);
 
 /**
  * "Put back" (E10-10, #217): restores a part or bullets left out, by hand or
  * to fit the page limit. Putting back twice changes nothing more.
  */
-export const putBackTrimmed = action(z.object({ id: z.string().min(1), index: z.number().int().min(0) }), async ({ id, index }) => {
-  await putBack(id, index);
-  refresh(id);
-  return null;
-});
+export const putBackTrimmed = action(
+  z.object({ id: z.string().min(1), index: z.number().int().min(0), document: z.enum([DocumentKind.RESUME, DocumentKind.COVER_LETTER]).default(DocumentKind.RESUME) }),
+  async ({ id, index, document }) => {
+    await putBack(id, index, document);
+    refresh(id);
+    return null;
+  },
+);
 
 // ─── Versions (E8-10, APP-13) ────────────────────────────────────────────────
 
@@ -571,7 +757,10 @@ export const loadVersion = action(z.object({ id: z.string().min(1), versionId: z
  * "Restore this version" over an earlier version shown in place (E8-10).
  * The document as it is now is saved as a version first (unless it's
  * already the newest), so nothing is lost, and the restored state becomes a
- * version of its own.
+ * version of its own: its parts and their order, and since 1.16 what was
+ * left out of it, each entry's skills, and the application's own copy of the
+ * profile as it was then (E36-9), which src/lib/document-history.ts brings
+ * back.
  */
 export const restoreVersion = action(z.object({ id: z.string().min(1), versionId: z.string().min(1) }), async ({ id, versionId }, { toast }) => {
   const kind = (await restoreDocumentVersion(id, versionId))!;

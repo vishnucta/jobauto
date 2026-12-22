@@ -2,6 +2,7 @@ import "server-only";
 
 import { AiProvider } from "@/generated/prisma/enums";
 import { isAiConfigured, loadAiSettingsView } from "@/lib/ai/config";
+import { changedPrompts } from "@/lib/ai/prompt-catalog";
 import { providerOption } from "@/lib/ai/provider-options";
 import { agentSetupProblem } from "@/lib/agent/run";
 import { interruptedRunMessage } from "@/lib/agent/runs";
@@ -138,7 +139,14 @@ export async function loadSettingsStatus(now = new Date()): Promise<SettingsStat
     ai,
     documents: { paper: settings.paper === "LETTER" ? "Letter" : "A4", language: settings.docLanguage ?? "The posting's language", tone: TONES[settings.defaultTone].label },
     answers: answersFilled(settings.applyAnswers),
-    scoring: { name: SCORER_INFO[scoringConfig.scorer].name, problem: await scoringProblem(scoringConfig), scoredThisMonth, levelsOff: levelsOff && { reason: levelsOff.reason, href: levelsOff.href } },
+    prompts: changedPrompts(settings.guidance),
+    scoring: {
+      name: SCORER_INFO[scoringConfig.scorer].name,
+      problem: await scoringProblem(scoringConfig),
+      scoredThisMonth,
+      levelsOff: levelsOff && { reason: levelsOff.reason, href: levelsOff.href },
+      unreachable: settings.scoringUnreachable ? { at: new Date(settings.scoringUnreachable.at), message: settings.scoringUnreachable.message } : null,
+    },
     jobs,
     agent,
     google,

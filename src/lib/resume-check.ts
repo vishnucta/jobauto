@@ -8,7 +8,7 @@ import { contourLabels } from "@/lib/contour-labels";
 import { documentLabels, ENGLISH_LABELS, type DocumentLabels } from "@/lib/document-labels";
 import { detectLanguageName, knownLanguage } from "@/lib/document-language";
 import { updateDocuments } from "@/lib/document-units";
-import { frozenProfile, readFrozenCopy } from "@/lib/frozen-copy";
+import { frozenProfile, readFrozenCopy, sentWith } from "@/lib/frozen-copy";
 import { countryCodeFor, countryName } from "@/lib/job-search/countries";
 import { normalText } from "@/lib/job-search/search";
 import { renderDocumentPdf } from "@/lib/pdf/documents";
@@ -24,7 +24,7 @@ import type { SettingsData } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 import { countriesNamed, DACH, placeOf, reach } from "@/lib/startups/place";
 import { loadTheme, THEME_FIELDS } from "@/lib/theme-data";
-import { BUILT_IN_THEMES, hasSidebar } from "@/lib/themes";
+import { BUILT_IN_THEMES, followsLayout, hasSidebar } from "@/lib/themes";
 import { isBulletUnit, isVerbatimUnit, plainText } from "@/lib/unit-text";
 
 // The ATS check of a resume PDF: whether an applicant-tracking system's
@@ -195,20 +195,24 @@ async function loadInputs(doc: "base" | "resume", applicationId: string, profile
   const [profile, own] = await Promise.all([loadProfile(application.profileId), loadProfileSettings(application.profileId)]);
   const baseTheme = (await loadTheme(own.baseThemeId)) ?? BUILT_IN_THEMES[0];
   // Once it was sent, it's drawn from what it was sent with (#299).
+  // A copy taken when a part was changed by hand (E36-4) holds the profile alone until it's sent.
   const copy = readFrozenCopy(application.frozen);
-  const theme = copy?.themes.RESUME ?? row.theme ?? baseTheme;
+  const sent = sentWith(copy);
+  const theme = sent?.themes.RESUME ?? row.theme ?? baseTheme;
+  // What was chosen for the application, or else what the theme asks for (E35-10).
+  const followsTheme = followsLayout(application.followThemeLayout, theme);
   const extracted = readJson(extractedSchema, application.extracted);
   const sections = readJson(sectionLayoutSchema, application.sections) ?? own.resumeSections;
   return {
     document: "resume",
     profile: copy ? frozenProfile(copy, profile) : profile,
     settings,
-    split: application.followThemeLayout && hasSidebar(theme.layout),
-    contour: theme.structure === "CONTOUR" && (theme.layout === "SINGLE" || !application.followThemeLayout),
+    split: followsTheme && hasSidebar(theme.layout),
+    contour: theme.structure === "CONTOUR" && (theme.layout === "SINGLE" || !followsTheme),
     sections,
     language: application.language,
     units,
-    includeReferences: (copy ? copy.includeReferences : settings.includeRefs && extracted?.asksForReferences === true) || sections.withReferences === true,
+    includeReferences: (sent ? sent.includeReferences : settings.includeRefs && extracted?.asksForReferences === true) || sections.withReferences === true,
     showPhoto: application.showPhoto,
     place: [application.location, application.mode].join(" "),
     posting: { role: application.role.trim() || extracted?.role?.trim() || "", extracted, match: readJson(matchSchema, application.match) },

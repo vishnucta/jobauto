@@ -1,16 +1,22 @@
 import type { DocumentKind, VersionCause } from "@/generated/prisma/enums";
-import { ANSWER_QUESTION_VERSION } from "@/lib/ai/tasks/answer-question";
+import { withOwnGuidance } from "@/lib/ai/guidance";
+import { isAnswer } from "@/lib/ai/tasks/answer-question";
 import { DOCUMENT_LABELS } from "@/lib/file-name";
 
 // An application's history (E30-11, AP2): one feed across its documents,
 // built from their versions (E8-10), with the questions answered in Ask
 // (E30-10), which make no version. Newest first.
 
-/** "answer-question@", the start of every Ask answer's writtenWith, whatever its prompt version. */
-const ASK_PROMPT = `${ANSWER_QUESTION_VERSION.split("@")[0]}@`;
-
 /** A version of one of its documents, as the feed reads it. */
-export type VersionRow = { id: string; document: DocumentKind; cause: VersionCause; detail: string; createdAt: Date };
+export type VersionRow = {
+  id: string;
+  document: DocumentKind;
+  cause: VersionCause;
+  detail: string;
+  /** The prompt version that wrote it, when the AI did (E39-4); absent for a change by hand and before 1.16. */
+  writtenWith?: string | null;
+  createdAt: Date;
+};
 
 /** A chat message, as the feed reads it. */
 export type MessageRow = { id: string; role: "USER" | "AI"; text: string; hasEdits: boolean; writtenWith: string | null; createdAt: Date; undone?: boolean };
@@ -31,6 +37,8 @@ export type HistoryEntry =
       versions: EntryVersion[];
       /** The chat reply that made it, not undone yet: its own Undo works without an earlier version. */
       messageId?: string;
+      /** The AI wrote it with guidance the user changed in Settings → Prompts (E39-4). */
+      ownGuidance?: true;
     }
   | { kind: "answer"; id: string; at: string; question: string; text: string };
 
@@ -42,6 +50,7 @@ const WHY: Record<VersionCause, string> = {
   UNDONE: "Undone",
   BEFORE_RESTORE: "Before going back",
   RESTORED: "Went back",
+  BY_HAND: "By hand",
 };
 
 /** "Rewrite in…" (jobauto fork) saves its versions as REFINED, with a detail that says what it did. */
@@ -73,6 +82,9 @@ function changeText(cause: VersionCause, detail: string, documents: DocumentKind
       return `Kept the ${documentNames(documents)} as it was before going back`;
     case "RESTORED":
       return "Went back to an earlier version";
+    case "BY_HAND":
+      // In words already, as the change that made it says them: "Added the Design Guild role", "Moved the opening paragraph".
+      return detail || "Changed by hand";
   }
 }
 
@@ -128,12 +140,13 @@ export function historyFeed({ versions, messages }: { versions: readonly Version
       why: rewrittenIn ? "Rewrite in…" : WHY[head.cause],
       versions: group.map(({ document, id, number, previousId }) => ({ document, id, number, previousId })),
       ...(reply && !reply.undone ? { messageId: reply.id } : {}),
+      ...(group.some((version) => withOwnGuidance(version.writtenWith)) ? { ownGuidance: true as const } : {}),
     };
   });
 
   // Answers from Ask, with the question just before each, from any version of its prompt.
   const answers: HistoryEntry[] = messages.flatMap((message, index) => {
-    if (message.role !== "AI" || !message.writtenWith?.startsWith(ASK_PROMPT)) return [];
+    if (message.role !== "AI" || !isAnswer(message.writtenWith)) return [];
     const question = messages.slice(0, index).findLast((entry) => entry.role === "USER");
     return [{ kind: "answer", id: message.id, at: message.createdAt.toISOString(), question: question?.text ?? "", text: message.text }];
   });

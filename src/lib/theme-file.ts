@@ -5,8 +5,12 @@ import {
   Density,
   HeaderStyle,
   HeadingStyle,
+  LanguageStyle,
+  NameStyle,
+  PageStyle,
   PhotoPosition,
   PhotoShape,
+  PhotoSize,
   ResumeStructure,
   SidebarStyle,
   ThemeAlign,
@@ -14,7 +18,7 @@ import {
   ThemeLayout,
 } from "@/generated/prisma/enums";
 
-import { THEME_STYLE_DEFAULTS, type ThemeData } from "./themes";
+import { THEME_STYLE_DEFAULTS, WORD_MAX_LENGTH, type ThemeData } from "./themes";
 
 // A theme as a file to share or keep (E5-7, RES-8), and the rules every saved
 // theme's look follows, from the builder or a file.
@@ -23,12 +27,45 @@ const THEME_FILE_FORMAT = "dossier-theme";
 /**
  * Bump when the file's shape changes; imports refuse versions they don't
  * know. Version 2 added the header, sidebar and date styles, 3 the photo's
- * shape and position (#224), 4 the structure (jobauto fork); older files read
- * with the defaults.
+ * shape and position (#224), 4 the looks of E35 (the highlight, the page,
+ * the name, the photo's size, language levels and the ornaments); older
+ * files read with the defaults. Version 4 is also the jobauto fork's
+ * structure: a fork file from before 1.16 has it and none of E35's looks, a
+ * Dossier file the looks and no structure, and both read, each with the
+ * defaults for what it lacks.
  */
 const THEME_FILE_VERSION = 4;
 
 const font = z.enum(ThemeFont, { error: (issue) => `That theme uses a font Dossier doesn't have (${String(issue.input)}).` });
+
+/**
+ * The looks added in 1.16 (E35-2), each with what every theme had before as
+ * its default, so an older theme file, export or sent application's copy
+ * reads without them.
+ */
+export const themeLooksSchema = {
+  photoSize: z.enum(PhotoSize).default(THEME_STYLE_DEFAULTS.photoSize),
+  highlight: z
+    .string()
+    .regex(/^(#[0-9a-f]{6})?$/i, "The highlight has to be a color like #f6b27a.")
+    .transform((highlight) => highlight.toLowerCase())
+    .default(THEME_STYLE_DEFAULTS.highlight),
+  pageStyle: z.enum(PageStyle).default(THEME_STYLE_DEFAULTS.pageStyle),
+  nameStyle: z.enum(NameStyle).default(THEME_STYLE_DEFAULTS.nameStyle),
+  languageStyle: z.enum(LanguageStyle).default(THEME_STYLE_DEFAULTS.languageStyle),
+  edgeBar: z.boolean().default(THEME_STYLE_DEFAULTS.edgeBar),
+  verticalWord: z.boolean().default(THEME_STYLE_DEFAULTS.verticalWord),
+  word: z
+    .string()
+    // One line: it's set on its side.
+    .transform((word) => word.replace(/\s+/g, " ").trim())
+    .pipe(z.string().max(WORD_MAX_LENGTH, `Keep the word under ${WORD_MAX_LENGTH + 1} characters.`))
+    .default(THEME_STYLE_DEFAULTS.word),
+  glow: z.boolean().default(THEME_STYLE_DEFAULTS.glow),
+  quoteMark: z.boolean().default(THEME_STYLE_DEFAULTS.quoteMark),
+  scriptHeadline: z.boolean().default(THEME_STYLE_DEFAULTS.scriptHeadline),
+  keepsLayout: z.boolean().default(THEME_STYLE_DEFAULTS.keepsLayout),
+};
 
 /** A theme's name and look, checked the same way wherever it comes from. */
 export const themeFieldsSchema = z.object({
@@ -53,13 +90,15 @@ export const themeFieldsSchema = z.object({
   photoShape: z.enum(PhotoShape),
   photoPosition: z.enum(PhotoPosition),
   structure: z.enum(ResumeStructure),
+  ...themeLooksSchema,
 });
 export type ThemeFields = z.output<typeof themeFieldsSchema>;
 
 const themeFileSchema = z.object({
   format: z.literal(THEME_FILE_FORMAT),
   version: z.number(),
-  // Version 1 files have no header, sidebar or date style, and versions 1 and 2 no photo.
+  // Version 1 files have no header, sidebar or date style, and versions 1 and 2 no photo; before 4, none of E35's looks (themeLooksSchema).
+  // A Dossier file of any version has no structure (jobauto fork).
   theme: themeFieldsSchema.extend({
     headerStyle: z.enum(HeaderStyle).default(THEME_STYLE_DEFAULTS.headerStyle),
     sidebarStyle: z.enum(SidebarStyle).default(THEME_STYLE_DEFAULTS.sidebarStyle),
@@ -72,12 +111,11 @@ const themeFileSchema = z.object({
 
 /** What an exported theme file holds. */
 export function themeFile(theme: ThemeData) {
-  const { name, headFont, bodyFont, accent, layout, align, headingStyle, density, headerStyle, sidebarStyle, dateStyle, photoShape, photoPosition, structure } = theme;
-  return {
-    format: THEME_FILE_FORMAT,
-    version: THEME_FILE_VERSION,
-    theme: { name, headFont, bodyFont, accent, layout, align, headingStyle, density, headerStyle, sidebarStyle, dateStyle, photoShape, photoPosition, structure },
-  };
+  // Everything but which theme it is here: a file is a look, to become a new theme.
+  const look: Partial<ThemeData> = { ...theme };
+  delete look.id;
+  delete look.builtIn;
+  return { format: THEME_FILE_FORMAT, version: THEME_FILE_VERSION, theme: look as Omit<ThemeData, "id" | "builtIn"> };
 }
 
 /** "Quiet green.dossier-theme.json": the name, without characters files can't have. */

@@ -7,7 +7,7 @@ import { loadApplication, loadDocuments } from "@/lib/application-documents";
 import { listAttachments } from "@/lib/attachments";
 import { verifyPrintAccess } from "@/lib/pdf/print-access";
 import { printMetadata } from "@/lib/pdf/print-title";
-import { printCss } from "@/lib/themes";
+import { followsLayout, printCss } from "@/lib/themes";
 
 export async function generateMetadata({ params }: PageProps<"/print/[doc]/[id]">): Promise<Metadata> {
   const { doc, id } = await params;
@@ -24,7 +24,7 @@ export default async function PrintTailoredDocumentPage({ params }: PageProps<"/
   const { doc, id } = await params;
   if (doc !== "resume" && doc !== "letter") notFound();
   await verifyPrintAccess(`/print/${doc}/${id}`);
-  const { application, profile, settings, resume, letter, includeReferences, sections, letterDate } = await loadDocuments(id);
+  const { application, profile, settings, resume, letter, includeReferences, entrySkills, sections, letterDate } = await loadDocuments(id);
   const document = doc === "resume" ? resume : letter;
   if (!document) notFound();
 
@@ -36,10 +36,11 @@ export default async function PrintTailoredDocumentPage({ params }: PageProps<"/
           resume={document}
           profile={profile}
           paper={settings.paper}
-          followThemeLayout={application.followThemeLayout}
+          followThemeLayout={followsLayout(application.followThemeLayout, document.theme)}
           showPhoto={application.showPhoto}
           language={application.language}
           includeReferences={includeReferences}
+          entrySkills={entrySkills}
           sections={sections}
         />
       ) : (

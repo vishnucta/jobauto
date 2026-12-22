@@ -121,7 +121,7 @@ function resumeLines(content: ResumeContent, labels: DocumentLabels = ENGLISH_LA
   return [
     content.name,
     content.headline,
-    content.contacts.join("  -  "),
+    content.contacts.map((item) => item.text).join("  -  "),
     ...section(labels.profile, content.summary ? [content.summary] : []),
     ...section(labels.experience, content.experience.flatMap((role) => dated(role.role, role.company, role.dates, role.bullets))),
     ...section(labels.volunteering, content.volunteering.flatMap((role) => dated(role.role, role.company, role.dates, role.bullets))),
@@ -301,7 +301,9 @@ describe("the connector's document tools", () => {
     const summary = await summaryText();
     await tool("edit_document", { application_id: id, document: "resume", action: "change", part_id: "summary", revision: await revision("resume", "summary"), text: "By hand." });
 
+    // An edit by hand is a version too since Dossier 1.16 (E36-9), so it can be taken back.
     expect((await tool("get_document", { application_id: id, document: "resume" })).json.versions).toEqual([
+      { id: expect.any(String), at: expect.any(String), made: "Edited the summary" },
       { id: written.id, at: "2026-10-20T08:00:00.000Z", made: "Written by the AI" },
     ]);
     const old = await tool("get_document", { application_id: id, document: "resume", version_id: written.id });
@@ -311,7 +313,8 @@ describe("the connector's document tools", () => {
     expect((await tool("edit_document", { application_id: id, document: "resume", action: "restore_version", version_id: written.id })).json).toMatchObject({ restored: "the resume" });
     expect(await summaryText()).toBe(summary);
     const versions = (await tool("get_document", { application_id: id, document: "resume" })).json.versions as { made: string }[];
-    expect(versions.map((version) => version.made)).toEqual(["Brought back the version from 2026-10-20T08:00:00.000Z", "As it was before a restore", "Written by the AI"]);
+    // What it had is its newest version already (the edit by hand), so none is saved "before a restore".
+    expect(versions.map((version) => version.made)).toEqual(["Brought back the version from 2026-10-20T08:00:00.000Z", "Edited the summary", "Written by the AI"]);
 
     expect(await tool("edit_document", { application_id: id, document: "resume", action: "restore_version", version_id: written.id })).toMatchObject({
       isError: true,

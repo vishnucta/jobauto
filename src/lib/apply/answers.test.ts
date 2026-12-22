@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyAnswersSchema, buildAnswerSet, DEFAULT_APPLY_ANSWERS, splitName } from "./answers";
+import { applyAnswersSchema, buildAnswerSet, DEFAULT_APPLY_ANSWERS, linkAnswers, splitName } from "./answers";
 
 const basics = {
   name: "Erika Mustermann",
@@ -11,8 +11,7 @@ const basics = {
   postalCode: "20095",
   city: "Hamburg",
   country: "Germany",
-  linkedin: "https://www.linkedin.com/in/p",
-  website: "",
+  links: [{ label: "LinkedIn", url: "https://www.linkedin.com/in/p" }],
   dob: "1985-01-15",
 };
 
@@ -65,6 +64,21 @@ describe("the standard answers (Phase A)", () => {
       englishLevel: "C1",
       message: "Sehr geehrte Damen und Herren,\n\nich bewerbe mich.",
     });
+  });
+
+  it("take the LinkedIn page and the website from the profile's links", () => {
+    expect(buildAnswerSet({ basics, answers: DEFAULT_APPLY_ANSWERS, letterParagraphs: [] })).toMatchObject({ linkedin: "https://www.linkedin.com/in/p", website: "" });
+    const links = [
+      { label: "Code", url: "github.com/erika-mustermann" },
+      { label: "Profil", url: " de.linkedin.com/in/erika-mustermann " },
+      { label: "Portfolio", url: "erika-mustermann.example.com" },
+    ];
+    // LinkedIn by its address, whatever it's called; a website or portfolio before any other link.
+    expect(linkAnswers(links)).toEqual({ linkedin: "de.linkedin.com/in/erika-mustermann", website: "erika-mustermann.example.com" });
+    expect(linkAnswers(links.slice(0, 2))).toEqual({ linkedin: "de.linkedin.com/in/erika-mustermann", website: "github.com/erika-mustermann" });
+    // As a profile from before 1.16 reads: Website and LinkedIn, as its first two links.
+    expect(linkAnswers([{ label: "Website", url: "example.com" }, { label: "LinkedIn", url: "linkedin.com/in/p" }])).toEqual({ linkedin: "linkedin.com/in/p", website: "example.com" });
+    expect(linkAnswers([])).toEqual({ linkedin: "", website: "" });
   });
 
   it("take the address from the profile, over street and postal code saved before the profile held them", () => {
