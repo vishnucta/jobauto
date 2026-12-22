@@ -63,6 +63,8 @@ const gmailMessageStart = (mail: Mail) => {
 };
 
 let mailbox: Mail[] = [];
+/** How many messages a page of Gmail's search holds; all of them unless set. */
+let pageSize: number | undefined;
 let sent: { raw: string; threadId?: string }[] = [];
 
 function fakeGoogle(url: string, init?: RequestInit): Response {
@@ -70,7 +72,11 @@ function fakeGoogle(url: string, init?: RequestInit): Response {
   const path = new URL(url).pathname;
   if (url.startsWith("https://oauth2.googleapis.com/token")) return json({ access_token: "access", expires_in: 3600, scope: "" });
   if (path.endsWith("/profile")) return json({ historyId: "200" });
-  if (path.endsWith("/messages") && (init?.method ?? "GET") === "GET") return json({ messages: mailbox.map((mail) => ({ id: mail.id })) });
+  if (path.endsWith("/messages") && (init?.method ?? "GET") === "GET") {
+    const at = Number(new URL(url).searchParams.get("pageToken") ?? 0);
+    const end = at + (pageSize ?? mailbox.length);
+    return json({ messages: mailbox.slice(at, end).map((mail) => ({ id: mail.id })), ...(end < mailbox.length ? { nextPageToken: String(end) } : {}) });
+  }
   if (path.endsWith("/history")) {
     const start = Number(new URL(url).searchParams.get("startHistoryId"));
     const added = mailbox.filter((mail) => (mail.history ?? 150) > start);
@@ -104,6 +110,7 @@ const scopes = "openid email https://www.googleapis.com/auth/gmail.send https://
 beforeEach(async () => {
   await resetDatabase(prisma());
   mailbox = [];
+  pageSize = undefined;
   sent = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => fakeGoogle(String(url), init)));
   await prisma().googleAccount.create({ data: { email: "jane@gmail.com", refreshTokenEnc: encryptSecret(GOOGLE_TOKEN, "refresh", "s".repeat(40)), scopes } });
@@ -292,6 +299,39 @@ describe("the inbox check (E15-3)", () => {
     await prisma().googleAccount.update({ where: { id: "google" }, data: { historyId: null } });
     expect(await syncInbox(at(210))).toEqual({ fetched: 0, kept: 0, read: 0, unread: 0 });
     expect(await account()).toMatchObject({ syncProblem: null });
+    warn.mockRestore();
+  });
+
+  it("looks back to the oldest application on the first check, through every page Gmail lists", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const searches = () => vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url))).filter((url) => url.pathname.endsWith("/messages"));
+    // Applied in August: an answer can be that old, far beyond three weeks.
+    await prisma().application.update({ where: { id: "nw" }, data: { createdAt: new Date("2026-08-20T09:00:00Z") } });
+    pageSize = 2;
+    mailbox = [
+      { id: "n1", threadId: "t1", from: "News <news@shop.example>", subject: "This week", text: "Offers" },
+      { id: "n2", threadId: "t2", from: "News <news@shop.example>", subject: "Last week", text: "Offers" },
+      { id: "n3", threadId: "t3", from: "News <news@shop.example>", subject: "In September", text: "Offers" },
+      { id: "n4", threadId: "t4", from: "News <news@shop.example>", subject: "In August", text: "Offers" },
+      { id: "old", threadId: "t5", from: "Anna Keller <a.keller@northwind.example>", subject: "Your application", text: "Thank you, we'll be in touch.", date: "2026-08-22T08:00:00Z" },
+    ];
+    expect(await syncInbox({ now: new Date("2026-10-17T14:00:00Z") })).toEqual({ fetched: 5, kept: 1, read: 1, unread: 0 });
+    expect(await prisma().emailMessage.findFirstOrThrow({ where: { gmailId: "old" } })).toMatchObject({ applicationId: "nw" });
+    // From a day before the application, on all three pages.
+    const after = Date.UTC(2026, 7, 19, 9) / 1000;
+    expect(searches().map((url) => [url.searchParams.get("q"), url.searchParams.get("pageToken")])).toEqual([
+      [`after:${after} -in:chats -category:promotions -category:social`, null],
+      [`after:${after} -in:chats -category:promotions -category:social`, "2"],
+      [`after:${after} -in:chats -category:promotions -category:social`, "4"],
+    ]);
+    expect(warn).toHaveBeenCalledWith("[inbox check] First look: 5 messages since 2026-08-19");
+
+    // Without an application that old, three weeks.
+    await prisma().application.update({ where: { id: "nw" }, data: { createdAt: new Date("2026-10-16T09:00:00Z") } });
+    await prisma().googleAccount.update({ where: { id: "google" }, data: { historyId: null } });
+    vi.mocked(fetch).mockClear();
+    await syncInbox({ now: new Date("2026-10-17T14:00:00Z") });
+    expect(searches()[0].searchParams.get("q")).toBe(`after:${Date.UTC(2026, 8, 26, 14) / 1000} -in:chats -category:promotions -category:social`);
     warn.mockRestore();
   });
 

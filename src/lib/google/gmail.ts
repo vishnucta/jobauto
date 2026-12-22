@@ -166,9 +166,16 @@ export async function messagesSince(historyId: string, signal?: AbortSignal): Pr
 
 /** Message ids matching a Gmail search, newest first, up to `max`. */
 export async function searchMessages(query: string, { max = 100, signal }: { max?: number; signal?: AbortSignal } = {}): Promise<string[]> {
-  const url = new URL(api("/messages"));
-  url.searchParams.set("q", query);
-  url.searchParams.set("maxResults", String(Math.min(max, 500)));
-  const page = await googleFetch<{ messages?: { id: string }[] }>("read", url, { signal, retry: true });
-  return (page.messages ?? []).map((message) => message.id);
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  do {
+    const url = new URL(api("/messages"));
+    url.searchParams.set("q", query);
+    url.searchParams.set("maxResults", String(Math.min(max - ids.length, 500)));
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const page = await googleFetch<{ messages?: { id: string }[]; nextPageToken?: string }>("read", url, { signal, retry: true });
+    ids.push(...(page.messages ?? []).map((message) => message.id));
+    pageToken = page.nextPageToken;
+  } while (pageToken && ids.length < max);
+  return ids.slice(0, max);
 }
