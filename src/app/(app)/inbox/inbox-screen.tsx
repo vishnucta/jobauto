@@ -157,7 +157,8 @@ function Row({ email, timeZone, quiet, waits }: { email: EmailView; timeZone?: s
         </span>
         <span className="mt-px flex flex-none flex-col items-end gap-0.5 text-meta text-muted">
           <span>{formatWhen(email.sentAt, timeZone)}</span>
-          {email.kind && <span className={quiet ? "" : "text-ink"}>{KIND_LABELS[email.kind]}</span>}
+          {/* A rejection is said in red wherever it shows (jobauto fork). */}
+          {email.kind && <span className={email.kind === "REJECTION" ? "font-medium text-danger" : quiet ? "" : "text-ink"}>{KIND_LABELS[email.kind]}</span>}
           {waits && <span className="text-warning">Needs an answer</span>}
         </span>
       </Link>
