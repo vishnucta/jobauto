@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { FETCH_MESSAGES, fetchPosting, guardedLookup, isPublicAddress, postingFromHtml } from "./posting-fetch";
+import { FETCH_MESSAGES, fetchPosting, guardedLookup, isPublicAddress, jobPostingFacts, postingFromHtml } from "./posting-fetch";
 
 const DESCRIPTION = "We're looking for a senior product designer to own our payout flows end to end. ".repeat(4);
 
@@ -92,6 +92,19 @@ describe("what isn't a posting (#232)", () => {
       expect(postingFromHtml(page(`<main>${body}</main>`)), language).toMatchObject({ source: "page", doubtful: false });
     }
     expect(postingFromHtml(jobPage(posting))).toMatchObject({ source: "structured", doubtful: false });
+  });
+});
+
+describe("jobPostingFacts (jobauto fork)", () => {
+  it("names the employer, the position and the city from a page's JobPosting data", () => {
+    expect(jobPostingFacts(jobPage(posting))).toEqual({ company: "Ledgerly", role: "Senior Product Designer, Payments", location: "Amsterdam" });
+    // In an @graph, with the employer as plain text and no place.
+    expect(jobPostingFacts(jobPage({ "@graph": [{ "@type": "WebSite" }, { "@type": "JobPosting", title: "Accountant", hiringOrganization: "Northwind" }] }))).toEqual({ company: "Northwind", role: "Accountant", location: "" });
+  });
+
+  it("is null for a page without that data", () => {
+    expect(jobPostingFacts("<html><body><h1>Careers</h1></body></html>")).toBeNull();
+    expect(jobPostingFacts(jobPage({ "@type": "Organization", name: "Ledgerly" }))).toBeNull();
   });
 });
 

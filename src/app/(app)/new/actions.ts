@@ -29,14 +29,22 @@ import { levelsProblem, listProfiles, profileIdOr } from "@/lib/profiles";
 export const startReadingPosting = action(
   z.object({
     posting: z.string().trim().min(1, "Paste a job posting first.").max(100_000),
+    /** The posting's link, as typed (jobauto fork): asked who the posting is from when its text doesn't say. */
+    postingUrl: z.string().max(2000).optional(),
     /** The profile it's made from (E24-6): its match, documents and application are that profile's. */
     profileId: z.string().min(1).optional(),
     /** The Positions posting it was started from (E14-8), whose kept score answers How you match (E25-7). */
     postingId: z.string().min(1).max(100).nullish(),
   }),
-  async ({ posting, profileId, postingId }) => {
+  async ({ posting, postingUrl, profileId, postingId }) => {
     const stored = postingId ? await prisma.posting.findUnique({ where: { id: postingId }, select: { source: true, externalId: true } }) : null;
-    return startJob(readPostingJob, { posting, profileId: await profileIdOr(profileId), ...(stored ? { scored: stored } : {}) });
+    let link = "";
+    try {
+      link = postingLink(postingUrl ?? "");
+    } catch {
+      // A link that isn't one is said when the application is made; the reading goes on without it.
+    }
+    return startJob(readPostingJob, { posting, profileId: await profileIdOr(profileId), ...(link ? { postingUrl: link } : {}), ...(stored ? { scored: stored } : {}) });
   },
 );
 
@@ -87,6 +95,8 @@ export const startScoringPosting = action(
 );
 
 const STALE = "That reading of the posting is no longer available. Read the posting again.";
+/** Said when an application would be made without its company (jobauto fork): the inbox check knows an employer's answer by that name. */
+const NO_COMPANY = "Enter the company first: the employer's replies are matched to the application by its name.";
 
 /** The finished job that read the posting, with its input and result. */
 async function finishedReading(id: string) {
@@ -124,6 +134,7 @@ export const startWritingApplication = action(
     startupId: z.string().min(1).max(100).nullish(),
   }),
   async ({ readJobId, details, match, tone, note, write, language, knownGaps, postingUrl, postingId, startupId }) => {
+    if (!details.company) throw new ActionError(NO_COMPANY);
     const reading = await finishedReading(readJobId);
     // As the list spells it; one Dossier doesn't know is refused before anything is made.
     const written = language ? await knownLanguageName(language) : language;
@@ -283,7 +294,8 @@ export const trackApplication = action(
     startupId: z.string().min(1).max(100).nullish(),
   }),
   async ({ posting, postingUrl, company, role, status, sentOn, deadline, note, profileId, postingId, startupId }) => {
-    if (!company && !role) throw new ActionError("Give the company or the role.");
+    // The role alone isn't enough (jobauto fork): an answer is known by the company's name.
+    if (!company) throw new ActionError(role ? NO_COMPANY : "Give the company or the role.");
     const sent = status !== ApplicationStatus.DRAFT;
     if (sent && !sentOn) throw new ActionError("Give the day you sent it.");
     // A day ahead allows for time zones east of the server's.

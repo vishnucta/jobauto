@@ -67,7 +67,8 @@ export function TrackIt({
   const [note, setNote] = useState("");
   const [adding, setAdding] = useState(false);
   const sent = status !== ApplicationStatus.DRAFT;
-  const missing = !company.trim() && !role.trim();
+  // The company is needed (jobauto fork): the inbox check knows an employer's answer by that name.
+  const missing = !company.trim();
 
   const add = async () => {
     if (adding || missing) return;

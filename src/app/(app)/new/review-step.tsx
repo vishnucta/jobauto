@@ -140,14 +140,20 @@ export function ReviewStep({
   const readOut = useRef<HTMLHeadingElement>(null);
   const flag = deadlineFlag(details.deadline);
   const ready = match !== null;
+  // Neither the posting nor its link named the company (jobauto fork): it's asked for before anything is written.
+  const needsCompany = ready && !details.company.trim();
+  const fields = editing || needsCompany;
   const edit = () => {
     setEditing(true);
     readOut.current?.scrollIntoView?.({ block: "nearest" });
-    // The first field, once it's there.
-    requestAnimationFrame(() => readOut.current?.closest("section")?.querySelector<HTMLInputElement>("input")?.focus());
+    // The field that's missing, else the first, once it's there.
+    requestAnimationFrame(() => {
+      const section = readOut.current?.closest("section");
+      (section?.querySelector<HTMLInputElement>('input[aria-invalid="true"]') ?? section?.querySelector<HTMLInputElement>("input"))?.focus();
+    });
   };
   const startButton = (className?: string) => (
-    <Button className={className} aria-disabled={!ready || starting || undefined} onClick={() => ready && !starting && onStart()}>
+    <Button className={className} aria-disabled={!ready || starting || undefined} onClick={() => (needsCompany ? edit() : ready && !starting && onStart())}>
       <Sparkles size={15} aria-hidden="true" />
       {starting ? "Starting…" : WRITE_BUTTON[write]}
     </Button>
@@ -256,12 +262,14 @@ export function ReviewStep({
                       <h2 id="read-out" ref={readOut} tabIndex={-1} className="text-[15px] font-medium">
                         What I read from the posting
                       </h2>
-                      <button type="button" className="text-[13px] text-muted underline underline-offset-[3px] hover:text-ink" onClick={() => (editing ? setEditing(false) : edit())}>
-                        {editing ? "Done" : "Edit"}
-                      </button>
+                      {!needsCompany && (
+                        <button type="button" className="text-[13px] text-muted underline underline-offset-[3px] hover:text-ink" onClick={() => (editing ? setEditing(false) : edit())}>
+                          {editing ? "Done" : "Edit"}
+                        </button>
+                      )}
                     </div>
-                    {editing ? (
-                      <ReadOutFields details={details} onChange={onDetails} />
+                    {fields ? (
+                      <ReadOutFields details={details} onChange={onDetails} needsCompany={needsCompany} />
                     ) : (
                       <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 sm:grid-cols-3">
                         {READ_OUT.map(({ field, label }) => {
@@ -358,8 +366,11 @@ function ScoreDetails({ fit, scoring, step, onScore }: { fit: PostingFit | null;
   );
 }
 
+/** Under the Company field when neither the posting nor its link names one (jobauto fork). */
+const NO_COMPANY = "I couldn't find the company. Enter it: the employer's replies are matched to this application by its name.";
+
 /** The read-out as fields, with the title, after Edit. */
-function ReadOutFields({ details, onChange }: { details: Details; onChange: (details: Details) => void }) {
+function ReadOutFields({ details, onChange, needsCompany = false }: { details: Details; onChange: (details: Details) => void; needsCompany?: boolean }) {
   const set = (field: keyof Details, value: string) => onChange({ ...details, [field]: value });
   return (
     <div className="grid grid-cols-1 gap-x-[18px] gap-y-4 sm:grid-cols-3">
@@ -368,7 +379,14 @@ function ReadOutFields({ details, onChange }: { details: Details; onChange: (det
         field === "deadline" ? (
           <Input key={field} label={label} type="date" value={details.deadline} onChange={(event) => set("deadline", event.target.value)} />
         ) : (
-          <Input key={field} label={label} placeholder="Not in the posting" value={details[field]} onChange={(event) => set(field, event.target.value)} />
+          <Input
+            key={field}
+            label={label}
+            placeholder="Not in the posting"
+            value={details[field]}
+            onChange={(event) => set(field, event.target.value)}
+            error={field === "company" && needsCompany ? NO_COMPANY : undefined}
+          />
         ),
       )}
     </div>

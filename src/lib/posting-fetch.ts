@@ -268,6 +268,24 @@ export function postingFromHtml(html: string): { text: string; source: "structur
   return { text, source: "page", doubtful: links / text.length > MAX_LINK_SHARE };
 }
 
+/**
+ * The employer, position and city a page's JobPosting data names, "" for
+ * what it leaves out; null when the page has no such data (jobauto fork:
+ * the company of a posting pasted without one, from its link).
+ */
+export function jobPostingFacts(html: string): { company: string; role: string; location: string } | null {
+  const root = parse(html, { blockTextElements: { script: true, style: false, noscript: false, pre: true } });
+  for (const script of root.querySelectorAll('script[type="application/ld+json"]')) {
+    const posting = jobPostingIn(parseJson(script.rawText));
+    if (!posting) continue;
+    const place = [posting.jobLocation].flat()[0];
+    const address = place && typeof place === "object" ? (place as Record<string, unknown>).address : null;
+    const location = address && typeof address === "object" ? str((address as Record<string, unknown>).addressLocality) : "";
+    return { company: nameOf(posting.hiringOrganization), role: str(posting.title), location };
+  }
+  return null;
+}
+
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);

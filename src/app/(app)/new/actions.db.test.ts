@@ -164,6 +164,23 @@ describe("startWritingApplication (E31-4)", () => {
     expect(await prisma().application.findUniqueOrThrow({ where: { id: posting.ok ? posting.data : "" } })).toMatchObject({ language: "English" });
   });
 
+  it("needs the company: the employer's replies are matched to the application by its name (jobauto fork)", async () => {
+    await finishedJobs();
+    expect(await startWritingApplication({ ...writing, details: { ...details, company: " " } })).toMatchObject({
+      ok: false,
+      error: "Enter the company first: the employer's replies are matched to the application by its name.",
+    });
+    expect(await prisma().application.count()).toBe(0);
+  });
+
+  it("gives the reading the posting's link, to ask who the posting is from (jobauto fork)", async () => {
+    await startReadingPosting({ posting: "We are hiring.", postingUrl: "www.linkedin.com/jobs/search-results/?currentJobId=4488954107" });
+    expect(vi.mocked(startJob).mock.calls[0][1]).toEqual({ posting: "We are hiring.", profileId: TEST_PROFILE_ID, postingUrl: "https://www.linkedin.com/jobs/search-results/?currentJobId=4488954107" });
+    // A link that isn't one doesn't stop the reading.
+    expect(await startReadingPosting({ posting: "We are hiring.", postingUrl: "javascript:alert(1)" })).toMatchObject({ ok: true });
+    expect(vi.mocked(startJob).mock.calls[1][1]).toEqual({ posting: "We are hiring.", profileId: TEST_PROFILE_ID });
+  });
+
   it("makes it from the profile the posting was read with (E24-6)", async () => {
     const backend = await prisma().profile.create({ data: { name: "Backend", sort: 1 } });
     expect(await startReadingPosting({ posting: "Acme is hiring.", profileId: backend.id })).toEqual({ ok: true, data: "write-job" });
@@ -302,6 +319,8 @@ describe("trackApplication (E40-1; public #129)", () => {
 
   it("asks for a company or role, and for a day that has been when it was sent", async () => {
     expect(await trackApplication({ ...sent, company: " ", role: "" })).toMatchObject({ ok: false, error: "Give the company or the role." });
+    // The role alone isn't enough (jobauto fork): an answer is known by the company's name.
+    expect(await trackApplication({ ...sent, company: " " })).toMatchObject({ ok: false, error: "Enter the company first: the employer's replies are matched to the application by its name." });
     expect(await trackApplication({ ...sent, sentOn: "2999-01-01" })).toMatchObject({ ok: false, error: "The day you sent it can't be in the future." });
     expect(await trackApplication({ ...sent, sentOn: null })).toMatchObject({ ok: false, error: "Give the day you sent it." });
     expect(await trackApplication({ ...sent, postingUrl: "not a link" })).toMatchObject({ ok: false });

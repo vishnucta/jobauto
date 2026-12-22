@@ -523,6 +523,30 @@ describe("writing it (E31-4)", () => {
     matchedWith: "match-requirements@1",
   };
 
+  it("asks for the company when neither the posting nor its link named one, before writing anything (jobauto fork)", async () => {
+    vi.mocked(startWritingApplication).mockResolvedValue({ ok: true, data: "app-1" });
+    const { unmount } = render(<NewApplication {...props} />);
+    await userEvent.type(screen.getByLabelText("Job posting"), "Deine Aufgaben: Meldungen erstellen.");
+    await userEvent.type(screen.getByLabelText(/link/i), "linkedin.com/jobs/search-results/?currentJobId=4488954107");
+    await userEvent.click(screen.getByRole("button", { name: "Read the posting" }));
+    // The link goes with the reading, which asks it who the posting is from.
+    expect(startReadingPosting).toHaveBeenCalledWith({ posting: "Deine Aufgaben: Meldungen erstellen.", postingUrl: "linkedin.com/jobs/search-results/?currentJobId=4488954107", postingId: null });
+    emit({ status: "DONE", result: { ...read, extracted: { ...read.extracted, title: null, company: null, role: "Meldewesen-Spezialist" } } });
+
+    // The fields are open, with the company marked.
+    const company = screen.getByLabelText("Company");
+    expect(company).toBeInvalid();
+    expect(screen.getByText(/I couldn't find the company\. Enter it/)).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Write resume and letter" })[0]);
+    expect(startWritingApplication).not.toHaveBeenCalled();
+
+    await userEvent.type(company, "Northwind Bank");
+    expect(screen.queryByText(/I couldn't find the company/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Write resume and letter" })[0]);
+    expect(startWritingApplication).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ company: "Northwind Bank", role: "Meldewesen-Spezialist" }) }));
+    unmount();
+  });
+
   it("makes the Draft on the server and opens it straight away, the application's own URL", async () => {
     vi.mocked(startWritingApplication).mockResolvedValue({ ok: true, data: "app-1" });
     const { unmount } = render(<NewApplication {...props} />);
@@ -556,7 +580,7 @@ describe("writing it (E31-4)", () => {
     vi.mocked(startWritingApplication).mockResolvedValue({ ok: true, data: "app-1" });
     const { unmount } = render(<NewApplication {...props} fromPosting={{ id: "posting-1", text: "Ledgerly: Designer\n\nWe're hiring.", url: "https://jobs.example/1", complete: true }} />);
     await userEvent.click(screen.getByRole("button", { name: "Read the posting" }));
-    expect(startReadingPosting).toHaveBeenCalledWith({ posting: "Ledgerly: Designer\n\nWe're hiring.", postingId: "posting-1" });
+    expect(startReadingPosting).toHaveBeenCalledWith({ posting: "Ledgerly: Designer\n\nWe're hiring.", postingUrl: "https://jobs.example/1", postingId: "posting-1" });
     emit({ status: "DONE", result: read });
     await userEvent.click(screen.getAllByRole("button", { name: "Write resume and letter" })[0]);
     expect(startWritingApplication).toHaveBeenCalledWith(expect.objectContaining({ postingUrl: "https://jobs.example/1", postingId: "posting-1" }));
