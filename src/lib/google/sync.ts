@@ -29,8 +29,17 @@ import { parseAddress, stripQuoted } from "./mime";
 
 /** Mail is kept up to this length. */
 const MAX_BODY = 20_000;
-/** The first check looks this far back. */
-const FIRST_LOOK = "newer_than:21d";
+/**
+ * The first check looks back to a day before the oldest application, since
+ * an answer to it can be that old: at least and at most this many days.
+ */
+const FIRST_LOOK_DAYS = 21;
+const FIRST_LOOK_MAX_DAYS = 180;
+/** …through at most this many messages, the newest. */
+const FIRST_LOOK_MAX = 5000;
+/** Messages are fetched and gone through this many at a time, so a long first look doesn't hold them all at once. */
+const BATCH = 100;
+const DAY_MS = 24 * 60 * 60_000;
 /**
  * A message Google keeps back is asked for whole at this many checks, over
  * at least this long, before the check settles for its start.
@@ -135,16 +144,19 @@ async function runSync(historyId: string | null, ownAddress: string, scope: "kno
     ids = since.ids;
     next = since.historyId;
   } else {
-    // First check, or Gmail forgot where the last one was: look back a few weeks.
+    // First check, or Gmail forgot where the last one was: look back as far as an answer can be.
     next = await currentHistoryId(signal);
-    ids = await searchMessages(`${FIRST_LOOK} -in:chats -category:promotions -category:social`, { max: 200, signal });
+    const from = await firstLookFrom(now);
+    ids = await searchMessages(`after:${Math.floor(from.getTime() / 1000)} -in:chats -category:promotions -category:social`, { max: FIRST_LOOK_MAX, signal });
+    // How far and how much, for the server log: a long look takes minutes.
+    logServerWarning("inbox check", `First look: ${ids.length} messages since ${from.toISOString().slice(0, 10)}`);
   }
 
   // The history moves on whatever Google refuses, and the refused messages
   // are asked for again by name. Holding the history back for them meant
-  // going through the same mail at every check: after a first look at three
-  // weeks of mail, that long run met Gmail's rate limit each time, which
-  // held the history back again.
+  // going through the same mail at every check: after a first look, that
+  // long run met Gmail's rate limit each time, which held the history back
+  // again.
   ids = [...new Set([...ids, ...Object.keys(stuck)])];
 
   const seen = new Set((await prisma.emailMessage.findMany({ where: { gmailId: { in: ids } }, select: { gmailId: true } })).map((entry) => entry.gmailId));
@@ -156,82 +168,89 @@ async function runSync(historyId: string | null, ownAddress: string, scope: "kno
 
   const [applications, threads, aiReady] = await Promise.all([matchables(), knownThreads(), isAiConfigured()]);
   const kept: { id: string; tentative: boolean }[] = [];
-  // Oldest first, so a thread's first mail links it for the ones after.
-  const mails: ReadMail[] = [];
-  for (const id of fresh) {
-    try {
-      const mail = await getMessage(id, signal);
-      delete stuck[id];
-      if (mail) mails.push(mail);
-    } catch (error) {
-      // A message Google won't give right now, even asked again, doesn't stop
-      // the check: the rest is read, and the message is kept in mind, to be
-      // asked for again next time (public issue 68).
-      if (!isPassing(error)) throw error;
-      // Which message and Google's answer, for the server log: Settings only says how many.
-      logServerWarning("inbox check", `Gmail wouldn't give a message (${refusal(error)})`);
-      const entry = { failures: (stuck[id]?.failures ?? 0) + 1, since: stuck[id]?.since ?? now.toISOString() };
-      stuck[id] = entry;
-      if (entry.failures < STUCK_CHECKS || now.getTime() - Date.parse(entry.since) < STUCK_FOR_MS) {
-        counts.unread++;
-        continue;
-      }
-      // Refused at every check for hours: the message won't come whole. Its
-      // headers and first words are kept instead, so a reply still shows up.
-      try {
-        const start = await getMessageStart(id, signal);
-        if (start) mails.push(start);
-        logServerWarning("inbox check", `Gave up on a whole message after ${entry.failures} checks; kept its beginning (${id})`);
-      } catch (again) {
-        if (!isPassing(again)) throw again;
-        // A pause Google asks for even here says nothing about the message: it's asked for again.
-        if (!isGoogleFault(again)) {
-          counts.unread++;
-          continue;
-        }
-        leftOut++;
-        logServerWarning("inbox check", `Gave up on a message after ${entry.failures} checks; left it out (${refusal(again)})`);
-      }
-      stuck[id] = { ...entry, gaveUp: true };
-    }
-  }
-  mails.sort((a, b) => a.date.getTime() - b.date.getTime());
-
   // Threads linked by the company's domain or name, not by a thread Dossier
   // wrote in: the AI checks that their mail is about the application (public issue 65).
   const tentative = new Set<string>();
-  for (const mail of mails) {
-    const from = parseAddress(mail.from);
-    const outgoing = mail.labels.includes("SENT") || from.address === ownAddress.toLowerCase();
-    if (mail.labels.some((label) => NOISE_LABELS.includes(label))) continue;
-    const match = matchMail({ threadId: mail.threadId, fromName: from.name, fromAddress: from.address, subject: mail.subject }, applications, threads);
-    // Your own mail only counts in a thread Dossier knows; other mail by the setting.
-    if (!match && (outgoing || scope === "known" || !mail.labels.includes("INBOX"))) continue;
-    if (outgoing && match?.by !== "thread") continue;
-    if (match && match.by !== "thread") tentative.add(mail.threadId);
+  // Oldest first, so a thread's first mail links it for the ones after: the
+  // history lists them that way, a search the newest first, so its last
+  // batch goes first.
+  const batches: string[][] = [];
+  for (let at = 0; at < fresh.length; at += BATCH) batches.push(fresh.slice(at, at + BATCH));
+  if (!since) batches.reverse();
+  for (const batch of batches) {
+    const mails: ReadMail[] = [];
+    for (const id of batch) {
+      try {
+        const mail = await getMessage(id, signal);
+        delete stuck[id];
+        if (mail) mails.push(mail);
+      } catch (error) {
+        // A message Google won't give right now, even asked again, doesn't stop
+        // the check: the rest is read, and the message is kept in mind, to be
+        // asked for again next time (public issue 68).
+        if (!isPassing(error)) throw error;
+        // Which message and Google's answer, for the server log: Settings only says how many.
+        logServerWarning("inbox check", `Gmail wouldn't give a message (${refusal(error)})`);
+        const entry = { failures: (stuck[id]?.failures ?? 0) + 1, since: stuck[id]?.since ?? now.toISOString() };
+        stuck[id] = entry;
+        if (entry.failures < STUCK_CHECKS || now.getTime() - Date.parse(entry.since) < STUCK_FOR_MS) {
+          counts.unread++;
+          continue;
+        }
+        // Refused at every check for hours: the message won't come whole. Its
+        // headers and first words are kept instead, so a reply still shows up.
+        try {
+          const start = await getMessageStart(id, signal);
+          if (start) mails.push(start);
+          logServerWarning("inbox check", `Gave up on a whole message after ${entry.failures} checks; kept its beginning (${id})`);
+        } catch (again) {
+          if (!isPassing(again)) throw again;
+          // A pause Google asks for even here says nothing about the message: it's asked for again.
+          if (!isGoogleFault(again)) {
+            counts.unread++;
+            continue;
+          }
+          leftOut++;
+          logServerWarning("inbox check", `Gave up on a message after ${entry.failures} checks; left it out (${refusal(again)})`);
+        }
+        stuck[id] = { ...entry, gaveUp: true };
+      }
+    }
+    mails.sort((a, b) => a.date.getTime() - b.date.getTime());
 
-    const created = await prisma.emailMessage.upsert({
-      where: { gmailId: mail.id },
-      create: {
-        gmailId: mail.id,
-        threadId: mail.threadId,
-        applicationId: match?.applicationId ?? null,
-        direction: outgoing ? EmailDirection.OUTGOING : EmailDirection.INCOMING,
-        fromName: from.name,
-        fromAddress: from.address,
-        toAddress: mail.to,
-        subject: mail.subject,
-        messageId: mail.messageId,
-        body: stripQuoted(mail.text).slice(0, MAX_BODY),
-        sentAt: mail.date,
-        // Your own messages need no answer.
-        handledAt: outgoing ? mail.date : null,
-      },
-      update: {},
-    });
-    if (match) threads.set(mail.threadId, match.applicationId);
-    counts.kept++;
-    if (!outgoing) kept.push({ id: created.id, tentative: Boolean(match) && tentative.has(mail.threadId) });
+    for (const mail of mails) {
+      const from = parseAddress(mail.from);
+      const outgoing = mail.labels.includes("SENT") || from.address === ownAddress.toLowerCase();
+      if (mail.labels.some((label) => NOISE_LABELS.includes(label))) continue;
+      const match = matchMail({ threadId: mail.threadId, fromName: from.name, fromAddress: from.address, subject: mail.subject }, applications, threads);
+      // Your own mail only counts in a thread Dossier knows; other mail by the setting.
+      if (!match && (outgoing || scope === "known" || !mail.labels.includes("INBOX"))) continue;
+      if (outgoing && match?.by !== "thread") continue;
+      if (match && match.by !== "thread") tentative.add(mail.threadId);
+
+      const created = await prisma.emailMessage.upsert({
+        where: { gmailId: mail.id },
+        create: {
+          gmailId: mail.id,
+          threadId: mail.threadId,
+          applicationId: match?.applicationId ?? null,
+          direction: outgoing ? EmailDirection.OUTGOING : EmailDirection.INCOMING,
+          fromName: from.name,
+          fromAddress: from.address,
+          toAddress: mail.to,
+          subject: mail.subject,
+          messageId: mail.messageId,
+          body: stripQuoted(mail.text).slice(0, MAX_BODY),
+          sentAt: mail.date,
+          // Your own messages need no answer.
+          handledAt: outgoing ? mail.date : null,
+        },
+        update: {},
+      });
+      if (match) threads.set(mail.threadId, match.applicationId);
+      counts.kept++;
+      if (!outgoing) kept.push({ id: created.id, tentative: Boolean(match) && tentative.has(mail.threadId) });
+    }
   }
 
   if (aiReady) {
@@ -248,6 +267,14 @@ async function runSync(historyId: string | null, ownAddress: string, scope: "kno
   }
   // Replies about an application, for "A reply arrived" (E26-6).
   return { historyId: next, counts, replies: kept.map((entry) => entry.id), leftOut };
+}
+
+/** Where the first look starts: a day before the oldest application that isn't archived, within the limits. */
+async function firstLookFrom(now: Date): Promise<Date> {
+  const oldest = (await prisma.application.aggregate({ where: { archivedAt: null }, _min: { createdAt: true } }))._min.createdAt;
+  const least = now.getTime() - FIRST_LOOK_DAYS * DAY_MS;
+  const most = now.getTime() - FIRST_LOOK_MAX_DAYS * DAY_MS;
+  return new Date(Math.max(most, Math.min(least, oldest ? oldest.getTime() - DAY_MS : least)));
 }
 
 /** Google's answer to a refused request, as the log has it: the path, with the message's Gmail id, and the status. */
