@@ -233,9 +233,9 @@ describe("the inbox check (E15-3)", () => {
     ];
     expect(await syncInbox()).toEqual({ fetched: 2, kept: 1, read: 1, unread: 1 });
     expect(await prisma().emailMessage.findFirst({ where: { gmailId: "m7" } })).toMatchObject({ applicationId: "nw", kind: "INTERVIEW" });
-    // The history stays where it was, so m8 is listed again next time, and Settings says so.
+    // The history moves on; m8 is kept in mind and asked for again next time, and Settings says so.
     expect(await prisma().googleAccount.findUniqueOrThrow({ where: { id: "google" } })).toMatchObject({
-      historyId: "200",
+      historyId: "300",
       syncProblem: "1 message couldn't be read from Gmail. The next check tries again.",
     });
     mailbox[1].refuse = 0;
@@ -248,7 +248,7 @@ describe("the inbox check (E15-3)", () => {
     expect(await prisma().googleAccount.findUniqueOrThrow({ where: { id: "google" } })).toMatchObject({ syncProblem: "Google refused that. Check the permissions in Settings → Google." });
   });
 
-  it("settles for the beginning of a message Google's own error keeps back at every check for hours, and moves on", async () => {
+  it("settles for the beginning of a message Google keeps back at every check for hours", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const account = () => prisma().googleAccount.findUniqueOrThrow({ where: { id: "google" } });
     const at = (minutes: number) => ({ now: new Date(Date.UTC(2026, 9, 17, 14, minutes)) });
@@ -258,12 +258,12 @@ describe("the inbox check (E15-3)", () => {
       { id: "m7", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "We're sorry to say that the position has been filled.", history: 250, broken: true },
       { id: "m8", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "All the best.", history: 260 },
     ];
-    // The other mail is read; the broken one holds the history back, and the log says which it is.
+    // The other mail is read, and the log says which one wasn't.
     expect(await syncInbox(at(0))).toEqual({ fetched: 2, kept: 1, read: 1, unread: 1 });
     expect(warn).toHaveBeenCalledWith("[inbox check] Gmail wouldn't give a message (/gmail/v1/users/me/messages/m7: HTTP 500)");
     for (const minutes of [10, 20, 30, 40]) expect(await syncInbox(at(minutes))).toEqual({ fetched: 1, kept: 0, read: 0, unread: 1 });
     // Five checks, but within the hour: Google may only be having a bad one.
-    expect(await account()).toMatchObject({ historyId: "200", syncProblem: "1 message couldn't be read from Gmail. The next check tries again." });
+    expect(await account()).toMatchObject({ historyId: "300", syncProblem: "1 message couldn't be read from Gmail. The next check tries again." });
 
     expect(await syncInbox(at(200))).toEqual({ fetched: 1, kept: 1, read: 1, unread: 0 });
     expect(await prisma().emailMessage.findFirstOrThrow({ where: { gmailId: "m7" } })).toMatchObject({
@@ -295,17 +295,38 @@ describe("the inbox check (E15-3)", () => {
     warn.mockRestore();
   });
 
-  it("never gives up on a message Gmail refuses for its rate limit: that says nothing about the message", async () => {
+  it("asks again only for the messages Gmail refused, not for the whole first look", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const at = (minutes: number) => ({ now: new Date(Date.UTC(2026, 9, 17, 14, minutes)) });
+    const account = () => prisma().googleAccount.findUniqueOrThrow({ where: { id: "google" } });
+    /** The messages asked for since the last call, by id. */
+    const asked = () => {
+      const ids = vi.mocked(fetch).mock.calls.map(([url]) => /messages\/([^/?]+)\?format/.exec(String(url))?.[1]).filter(Boolean);
+      vi.mocked(fetch).mockClear();
+      return [...new Set(ids)];
+    };
     await sendApplicationEmail("nw");
-    await syncInbox();
-    mailbox = [{ id: "m7", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "Thursday?", history: 250, refuse: Infinity }];
-    for (const minutes of [0, 10, 20, 30, 40, 200, 400]) expect(await syncInbox(at(minutes))).toEqual({ fetched: 1, kept: 0, read: 0, unread: 1 });
-    expect(await prisma().setting.findUnique({ where: { key: "gmailStuck" } })).toBeNull();
+    // The first check after connecting looks through the mailbox; Gmail refuses one message of the run for its rate limit.
+    mailbox = [
+      { id: "n1", threadId: "t1", from: "News <news@shop.example>", subject: "This week", text: "Offers" },
+      { id: "m7", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "Thursday?", refuse: Infinity },
+      { id: "n2", threadId: "t2", from: "News <news@shop.example>", subject: "Next week", text: "More offers" },
+    ];
+    asked();
+    expect(await syncInbox()).toEqual({ fetched: 3, kept: 0, read: 0, unread: 1 });
+    expect(asked()).toEqual(["n1", "m7", "n2"]);
     expect(warn).toHaveBeenLastCalledWith("[inbox check] Gmail wouldn't give a message (/gmail/v1/users/me/messages/m7: 403 rateLimitExceeded)");
-    mailbox[0].refuse = 0;
-    expect(await syncInbox(at(410))).toEqual({ fetched: 1, kept: 1, read: 1, unread: 0 });
+    // The place in the mailbox is kept all the same, so the next check doesn't go through it again.
+    expect(await account()).toMatchObject({ historyId: "200", syncProblem: "1 message couldn't be read from Gmail. The next check tries again." });
+    expect(await syncInbox()).toEqual({ fetched: 1, kept: 0, read: 0, unread: 1 });
+    expect(asked()).toEqual(["m7"]);
+
+    mailbox[1].refuse = 0;
+    expect(await syncInbox()).toEqual({ fetched: 1, kept: 1, read: 1, unread: 0 });
+    expect(await account()).toMatchObject({ historyId: "300", syncProblem: null });
+    expect(await prisma().setting.findUnique({ where: { key: "gmailStuck" } })).toMatchObject({ value: "{}" });
+    asked();
+    expect(await syncInbox()).toEqual({ fetched: 0, kept: 0, read: 0, unread: 0 });
+    expect(asked()).toEqual([]);
     warn.mockRestore();
   });
 

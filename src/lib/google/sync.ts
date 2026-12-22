@@ -32,8 +32,8 @@ const MAX_BODY = 20_000;
 /** The first check looks this far back. */
 const FIRST_LOOK = "newer_than:21d";
 /**
- * A message Google's own error keeps back is asked for whole at this many
- * checks, over at least this long, before the check settles for its start.
+ * A message Google keeps back is asked for whole at this many checks, over
+ * at least this long, before the check settles for its start.
  */
 const STUCK_CHECKS = 5;
 const STUCK_FOR_MS = 3 * 60 * 60_000;
@@ -123,7 +123,10 @@ export async function syncInbox({ signal, notify = false, now = new Date() }: { 
 
 type Stuck = SettingsData["gmailStuck"];
 
-/** Reads the mail added since `historyId`. `stuck` is changed in place: the messages Google's own error keeps back. */
+/**
+ * Reads the mail added since `historyId`, and the messages Google wouldn't
+ * give at earlier checks. `stuck` is changed in place: those it still won't.
+ */
 async function runSync(historyId: string | null, ownAddress: string, scope: "known" | "all", stuck: Stuck, now: Date, signal?: AbortSignal) {
   let ids: string[];
   let next: string;
@@ -136,6 +139,13 @@ async function runSync(historyId: string | null, ownAddress: string, scope: "kno
     next = await currentHistoryId(signal);
     ids = await searchMessages(`${FIRST_LOOK} -in:chats -category:promotions -category:social`, { max: 200, signal });
   }
+
+  // The history moves on whatever Google refuses, and the refused messages
+  // are asked for again by name. Holding the history back for them meant
+  // going through the same mail at every check: after a first look at three
+  // weeks of mail, that long run met Gmail's rate limit each time, which
+  // held the history back again.
+  ids = [...new Set([...ids, ...Object.keys(stuck)])];
 
   const seen = new Set((await prisma.emailMessage.findMany({ where: { gmailId: { in: ids } }, select: { gmailId: true } })).map((entry) => entry.gmailId));
   const fresh = ids.filter((id) => !seen.has(id) && !stuck[id]?.gaveUp);
@@ -155,27 +165,26 @@ async function runSync(historyId: string | null, ownAddress: string, scope: "kno
       if (mail) mails.push(mail);
     } catch (error) {
       // A message Google won't give right now, even asked again, doesn't stop
-      // the check: the rest is read, and the history stays where it was, so
-      // the message is listed again next time (public issue 68).
+      // the check: the rest is read, and the message is kept in mind, to be
+      // asked for again next time (public issue 68).
       if (!isPassing(error)) throw error;
       // Which message and Google's answer, for the server log: Settings only says how many.
       logServerWarning("inbox check", `Gmail wouldn't give a message (${refusal(error)})`);
-      // A pause Google asked for says nothing about the message: it's only asked for again.
-      const entry = isGoogleFault(error) ? { failures: (stuck[id]?.failures ?? 0) + 1, since: stuck[id]?.since ?? now.toISOString() } : null;
-      if (entry) stuck[id] = entry;
-      if (!entry || entry.failures < STUCK_CHECKS || now.getTime() - Date.parse(entry.since) < STUCK_FOR_MS) {
+      const entry = { failures: (stuck[id]?.failures ?? 0) + 1, since: stuck[id]?.since ?? now.toISOString() };
+      stuck[id] = entry;
+      if (entry.failures < STUCK_CHECKS || now.getTime() - Date.parse(entry.since) < STUCK_FOR_MS) {
         counts.unread++;
         continue;
       }
-      // Google's own error at every check for hours: the message won't come
-      // whole. Its headers and first words are kept instead, so a reply still
-      // shows up, and the history moves on.
+      // Refused at every check for hours: the message won't come whole. Its
+      // headers and first words are kept instead, so a reply still shows up.
       try {
         const start = await getMessageStart(id, signal);
         if (start) mails.push(start);
         logServerWarning("inbox check", `Gave up on a whole message after ${entry.failures} checks; kept its beginning (${id})`);
       } catch (again) {
         if (!isPassing(again)) throw again;
+        // A pause Google asks for even here says nothing about the message: it's asked for again.
         if (!isGoogleFault(again)) {
           counts.unread++;
           continue;
@@ -238,7 +247,7 @@ async function runSync(historyId: string | null, ownAddress: string, scope: "kno
     }
   }
   // Replies about an application, for "A reply arrived" (E26-6).
-  return { historyId: counts.unread ? historyId : next, counts, replies: kept.map((entry) => entry.id), leftOut };
+  return { historyId: next, counts, replies: kept.map((entry) => entry.id), leftOut };
 }
 
 /** Google's answer to a refused request, as the log has it: the path, with the message's Gmail id, and the status. */
