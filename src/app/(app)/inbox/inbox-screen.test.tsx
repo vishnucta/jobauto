@@ -37,20 +37,34 @@ const email = (extra: Partial<EmailView>): EmailView => ({
   ...extra,
 });
 
+const invite = email({});
+const rejection = email({ id: "e3", kind: "REJECTION", handled: true, summary: "Won't go ahead." });
+const notice = email({ id: "e4", kind: "OTHER", summary: "Says the saved job is still open." });
+const thanks = email({ id: "e5", kind: "ACKNOWLEDGEMENT", handled: true, summary: "Confirms they got it." });
 const inbox = {
-  waiting: [email({})],
+  waiting: [notice, invite],
   unmatched: [email({ id: "e2", fromName: "Acme Talent", subject: "A role for you", application: null, kind: null })],
-  updates: [email({ id: "e3", kind: "REJECTION", handled: true, summary: "Won't go ahead." })],
+  updates: [thanks, rejection],
 };
+const outcomes = { positive: [invite], rejections: [rejection] };
+const none = { positive: [], rejections: [] };
 
 describe("InboxScreen (E15-3)", () => {
-  it("lists replies waiting, unmatched mail and updates", async () => {
+  it("lists positive responses and rejections first, then everything else and unmatched mail (jobauto fork)", async () => {
     const user = userEvent.setup();
-    render(<InboxScreen inbox={inbox} connected configured lastSync={new Date("2026-10-18T10:00:00Z")} problem={null} aiReady timeZone="UTC" applications={[{ id: "nw", label: "Northwind, Designer" }]} />);
-    const waiting = screen.getByRole("region", { name: "Needs an answer" });
-    expect(within(waiting).getByRole("link")).toHaveAttribute("href", "/applications/nw?tab=conversation");
-    expect(within(waiting).getByText("Invites you to a call.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Updates" })).toHaveTextContent("Won't go ahead.");
+    render(<InboxScreen inbox={inbox} outcomes={outcomes} connected configured lastSync={new Date("2026-10-18T10:00:00Z")} problem={null} aiReady timeZone="UTC" applications={[{ id: "nw", label: "Northwind, Designer" }]} />);
+    expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual(["Positive responses", "Rejections", "Everything else", "Needs a look"]);
+    const positive = screen.getByRole("region", { name: "Positive responses" });
+    expect(within(positive).getByRole("link")).toHaveAttribute("href", "/applications/nw?tab=conversation");
+    expect(within(positive).getByText("Invites you to a call.")).toBeInTheDocument();
+    // Not answered yet: said on the row.
+    expect(within(positive).getByText("Needs an answer")).toBeInTheDocument();
+    const rejections = screen.getByRole("region", { name: "Rejections" });
+    expect(within(rejections).getAllByRole("link")).toHaveLength(1);
+    expect(rejections).toHaveTextContent("Won't go ahead.");
+    // The rest once each, without what's shown above; the ones still waiting first.
+    const rest = screen.getByRole("region", { name: "Everything else" });
+    expect(within(rest).getAllByRole("link").map((link) => link.textContent)).toEqual([expect.stringContaining("Says the saved job is still open."), expect.stringContaining("Confirms they got it.")]);
     expect(screen.getByText("Checked 18 Oct, 10:00")).toBeInTheDocument();
 
     const unmatched = screen.getByRole("region", { name: "Needs a look" });
@@ -64,16 +78,23 @@ describe("InboxScreen (E15-3)", () => {
   });
 
   it("says once that mail isn't read without an AI provider (#358)", () => {
-    const { rerender } = render(<InboxScreen inbox={inbox} connected configured lastSync={null} problem={null} aiReady={false} applications={[]} />);
+    const { rerender } = render(<InboxScreen inbox={inbox} outcomes={outcomes} connected configured lastSync={null} problem={null} aiReady={false} applications={[]} />);
     const note = screen.getByRole("note");
     expect(note).toHaveTextContent(/^Mail isn't read yet: without an AI provider/);
     expect(within(note).getByRole("link", { name: "Choose one in Settings → AI provider" })).toHaveAttribute("href", "/settings?section=ai");
-    rerender(<InboxScreen inbox={inbox} connected configured lastSync={null} problem={null} aiReady applications={[]} />);
+    rerender(<InboxScreen inbox={inbox} outcomes={outcomes} connected configured lastSync={null} problem={null} aiReady applications={[]} />);
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
+  it("says so when there are no positive responses or rejections yet", () => {
+    render(<InboxScreen inbox={{ waiting: [notice], unmatched: [], updates: [] }} outcomes={none} connected configured lastSync={null} problem={null} aiReady applications={[]} />);
+    expect(screen.getByRole("region", { name: "Positive responses" })).toHaveTextContent("None yet.");
+    expect(screen.getByRole("region", { name: "Rejections" })).toHaveTextContent("None.");
+    expect(screen.getByRole("region", { name: "Everything else" })).toHaveTextContent("Says the saved job is still open.");
+  });
+
   it("points to Settings until Gmail is connected", () => {
-    render(<InboxScreen inbox={{ waiting: [], unmatched: [], updates: [] }} connected={false} configured={false} lastSync={null} problem={null} aiReady applications={[]} />);
+    render(<InboxScreen inbox={{ waiting: [], unmatched: [], updates: [] }} outcomes={none} connected={false} configured={false} lastSync={null} problem={null} aiReady applications={[]} />);
     expect(screen.getByRole("link", { name: "Set up Google" })).toHaveAttribute("href", "/settings?section=google");
     expect(screen.getByText("Nothing here yet.")).toBeInTheDocument();
   });

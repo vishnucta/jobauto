@@ -11,13 +11,18 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { SelectControl } from "@/components/ui/select";
 import { StatusDot } from "@/components/ui/status-dot";
 import { checkInbox, dismissEmail, linkEmail } from "@/lib/google/actions";
-import type { EmailView, Inbox } from "@/lib/google/inbox-data";
+import type { EmailView, Inbox, Outcomes } from "@/lib/google/inbox-data";
 
 const card = "flex flex-col rounded-panel border border-line-card bg-card px-7 pt-[22px] pb-3";
 
-/** The inbox (E15-3): what needs an answer, what needs a link, and what just happened. */
+/**
+ * The inbox (E15-3): what needs an answer, what needs a link, and what just happened.
+ * The jobauto fork puts the replies that are an answer first, positive ones
+ * and rejections, and everything else (acknowledgements, notices) below them.
+ */
 export function InboxScreen({
   inbox,
+  outcomes,
   connected,
   configured,
   lastSync,
@@ -27,6 +32,8 @@ export function InboxScreen({
   applications,
 }: {
   inbox: Inbox;
+  /** The replies shown first (jobauto fork): positive ones and rejections, answered or not. */
+  outcomes: Outcomes;
   /** Reading replies is on and allowed. */
   connected: boolean;
   /** The server has a Google client. */
@@ -45,7 +52,10 @@ export function InboxScreen({
       toastResult(await checkInbox({}));
       router.refresh();
     });
-  const empty = inbox.waiting.length + inbox.unmatched.length + inbox.updates.length === 0;
+  // Everything else: what's linked and isn't shown above, the ones still waiting first.
+  const shown = new Set([...outcomes.positive, ...outcomes.rejections].map((email) => email.id));
+  const rest = [...inbox.waiting, ...inbox.updates].filter((email) => !shown.has(email.id));
+  const empty = shown.size + rest.length + inbox.unmatched.length === 0;
 
   return (
     <>
@@ -87,22 +97,27 @@ export function InboxScreen({
           <p className={`${card} py-6! text-sm text-muted`}>{connected ? "Nothing yet. Replies to your applications will show up here." : "Nothing here yet."}</p>
         ) : (
           <>
-            <Section title="Needs an answer" count={inbox.waiting.length} empty="All answered. Nice.">
-              {inbox.waiting.map((email) => (
-                <Row key={email.id} email={email} timeZone={timeZone} />
+            <Section title="Positive responses" count={outcomes.positive.length} hint="Interview invites, offers and questions from an employer." empty="None yet.">
+              {outcomes.positive.map((email) => (
+                <Row key={email.id} email={email} timeZone={timeZone} quiet={email.handled} waits={!email.handled} />
               ))}
             </Section>
+            <Section title="Rejections" count={outcomes.rejections.length} empty="None.">
+              {outcomes.rejections.map((email) => (
+                <Row key={email.id} email={email} timeZone={timeZone} quiet={email.handled} />
+              ))}
+            </Section>
+            {rest.length > 0 && (
+              <Section title="Everything else" count={rest.length} hint="Acknowledgements, notices and other mail about your applications.">
+                {rest.map((email) => (
+                  <Row key={email.id} email={email} timeZone={timeZone} quiet={email.handled} />
+                ))}
+              </Section>
+            )}
             {inbox.unmatched.length > 0 && (
               <Section title="Needs a look" count={inbox.unmatched.length} hint="I couldn't tell which application these are about.">
                 {inbox.unmatched.map((email) => (
                   <Unmatched key={email.id} email={email} timeZone={timeZone} applications={applications} />
-                ))}
-              </Section>
-            )}
-            {inbox.updates.length > 0 && (
-              <Section title="Updates" count={inbox.updates.length}>
-                {inbox.updates.map((email) => (
-                  <Row key={email.id} email={email} timeZone={timeZone} quiet />
                 ))}
               </Section>
             )}
@@ -127,7 +142,7 @@ function Section({ title, count, hint, empty, children }: { title: string; count
 }
 
 /** A reply linked to its application; opens the application's Conversation tab. */
-function Row({ email, timeZone, quiet }: { email: EmailView; timeZone?: string; quiet?: boolean }) {
+function Row({ email, timeZone, quiet, waits }: { email: EmailView; timeZone?: string; quiet?: boolean; /** Still waits for her answer: said under its kind. */ waits?: boolean }) {
   const application = email.application!;
   return (
     <li className="-mx-2.5 border-t border-line">
@@ -143,6 +158,7 @@ function Row({ email, timeZone, quiet }: { email: EmailView; timeZone?: string; 
         <span className="mt-px flex flex-none flex-col items-end gap-0.5 text-meta text-muted">
           <span>{formatWhen(email.sentAt, timeZone)}</span>
           {email.kind && <span className={quiet ? "" : "text-ink"}>{KIND_LABELS[email.kind]}</span>}
+          {waits && <span className="text-warning">Needs an answer</span>}
         </span>
       </Link>
     </li>
