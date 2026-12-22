@@ -117,6 +117,31 @@ export async function loadInbox(): Promise<Inbox> {
   return { waiting: waiting.map(view), unmatched: unmatched.map(view), updates: updates.map(view) };
 }
 
+/**
+ * The replies that say where an application stands (jobauto fork): the inbox
+ * shows these first, apart from acknowledgements and notices.
+ */
+export type Outcomes = {
+  /** Interview invites, offers and an employer's questions, newest first; answered ones too. */
+  positive: EmailView[];
+  /** Rejections, newest first. */
+  rejections: EmailView[];
+};
+
+const OUTCOME_KINDS: ReplyKind[] = ["INTERVIEW", "OFFER", "QUESTION", "REJECTION"];
+
+/** Linked replies that are an answer either way, whether handled or not (jobauto fork). */
+export async function loadOutcomes(): Promise<Outcomes> {
+  const rows = await prisma.emailMessage.findMany({
+    where: { direction: "INCOMING", applicationId: { not: null }, dismissedAt: null, kind: { in: OUTCOME_KINDS } },
+    orderBy: { sentAt: "desc" },
+    take: 200,
+    select: SELECT,
+  });
+  const replies = rows.map(view);
+  return { positive: replies.filter((reply) => reply.kind !== "REJECTION"), rejections: replies.filter((reply) => reply.kind === "REJECTION") };
+}
+
 /** How many replies wait for an answer or a link: the sidebar's count. */
 export async function inboxCount(): Promise<number> {
   return prisma.emailMessage.count({ where: { direction: "INCOMING", handledAt: null, dismissedAt: null } });

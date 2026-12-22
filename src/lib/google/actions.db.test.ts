@@ -47,7 +47,7 @@ import {
   saveReplyDraft,
   startDraftingReply,
 } from "./actions";
-import { inboxCount, loadConversation, loadInbox, waitingByApplication } from "./inbox-data";
+import { inboxCount, loadConversation, loadInbox, loadOutcomes, waitingByApplication } from "./inbox-data";
 
 const prisma = () => db.client!;
 const scopes = [
@@ -101,6 +101,25 @@ describe("the inbox (E15-3)", () => {
     expect(await inboxCount()).toBe(2);
     expect(await waitingByApplication()).toEqual(new Map([["nw", { count: 1, summary: "Invites you to a call." }]]));
     expect((await loadConversation("nw")).map((email) => email.id)).toEqual(["e1", "e3"]);
+  });
+
+  it("gives the replies that are an answer apart: positive ones and rejections, handled or not (jobauto fork)", async () => {
+    const base = { direction: "INCOMING" as const, fromName: "HR", fromAddress: "hr@ledgerly.example", subject: "Your application", body: "…", classifiedWith: "classify-reply@1" };
+    await prisma().emailMessage.createMany({
+      data: [
+        { ...base, id: "r1", gmailId: "gr1", threadId: "t5", applicationId: "lg", kind: "REJECTION", handledAt: new Date(), sentAt: new Date("2026-10-18T09:00:00Z") },
+        { ...base, id: "q1", gmailId: "gq1", threadId: "t6", applicationId: "lg", kind: "QUESTION", sentAt: new Date("2026-10-19T09:00:00Z") },
+        { ...base, id: "o1", gmailId: "go1", threadId: "t7", applicationId: "lg", kind: "OFFER", handledAt: new Date(), sentAt: new Date("2026-10-16T09:00:00Z") },
+        // Left out: a notice, a rejection that isn't linked, and one she dismissed.
+        { ...base, id: "n1", gmailId: "gn1", threadId: "t8", applicationId: "lg", kind: "OTHER", sentAt: new Date("2026-10-19T10:00:00Z") },
+        { ...base, id: "r2", gmailId: "gr2", threadId: "t9", applicationId: null, kind: "REJECTION", sentAt: new Date("2026-10-19T11:00:00Z") },
+        { ...base, id: "r3", gmailId: "gr3", threadId: "t10", applicationId: "lg", kind: "REJECTION", dismissedAt: new Date(), sentAt: new Date("2026-10-19T12:00:00Z") },
+      ],
+    });
+    const outcomes = await loadOutcomes();
+    // Newest first: the question, the invite from before, the offer.
+    expect(outcomes.positive.map((email) => [email.id, email.handled])).toEqual([["q1", false], ["e1", false], ["o1", true]]);
+    expect(outcomes.rejections.map((email) => [email.id, email.handled, email.application?.company])).toEqual([["r1", true, "Ledgerly"]]);
   });
 
   it("links a mail and its thread, or hides it", async () => {
