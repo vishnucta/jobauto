@@ -300,7 +300,7 @@ export function NewApplication({
       return;
     }
     setStarting(true);
-    const result = toastResult(await startReadingPosting({ posting: draft.posting, profileId, postingId: draft.postingId ?? null }));
+    const result = toastResult(await startReadingPosting({ posting: draft.posting, ...(draft.postingUrl.trim() ? { postingUrl: draft.postingUrl } : {}), profileId, postingId: draft.postingId ?? null }));
     setStarting(false);
     if (result.ok) goTo({ step: "reading", readJobId: result.data, readFor: draft.posting.trim(), read: null, scoreJobId: null, score: null });
   };

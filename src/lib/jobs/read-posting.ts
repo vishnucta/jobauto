@@ -8,6 +8,7 @@ import { extractPosting } from "@/lib/ai/tasks";
 import { extractedSchema, matchFromRequirements, matchSchema } from "@/lib/application-data";
 import { breakdownOf, breakdownSchema, type PostingFit } from "@/lib/fit";
 import { stringsOf } from "@/lib/agent/candidates";
+import { fillFromLink } from "@/lib/posting-link";
 import { saveScore } from "@/lib/posting-scores";
 import { prisma } from "@/lib/prisma";
 import { levelsProblem, profileIdOr } from "@/lib/profiles";
@@ -33,6 +34,8 @@ export const readPostingJob = defineJob({
   type: "read-posting",
   input: z.object({
     posting: z.string().trim().min(1).max(100_000),
+    /** The posting's link (jobauto fork): asked who the posting is from when its text doesn't say. */
+    postingUrl: z.string().max(2000).optional(),
     /** The profile it's compared with (E24-6); the first when it's missing, as in readings from before. */
     profileId: z.string().min(1).optional(),
     /** The posting in Positions it is, for its kept score (E25-7). */
@@ -48,13 +51,15 @@ export const readPostingJob = defineJob({
     /** Why it wasn't compared with the profile (#518): its levels aren't chosen yet. */
     scoreWaits: z.object({ message: z.string(), href: z.string() }).optional(),
   }),
-  async run({ posting, profileId: asked, scored }, { step, signal }) {
+  async run({ posting, postingUrl, profileId: asked, scored }, { step, signal }) {
     await step(READ_POSTING_STEPS[0]);
     const profileId = await profileIdOr(asked);
     const [provider, options] = await Promise.all([getAiProvider(), loadTaskOptions()]);
 
     await step(READ_POSTING_STEPS[1]);
     const extraction = await extractPosting(provider, { posting }, { ...options, signal });
+    // Pasted from a job board, a posting often leaves out who it's from: its link says (jobauto fork).
+    const extracted = await fillFromLink(extraction.data, postingUrl);
 
     await step(READ_POSTING_STEPS[2]);
     const kept = scored ? await prisma.postingScore.findUnique({ where: { source_externalId_profileId: { ...scored, profileId } } }) : null;
@@ -62,7 +67,7 @@ export const readPostingJob = defineJob({
     const waiting = kept && keptBreakdown ? null : await levelsProblem(profileId);
     if (waiting) {
       return {
-        extracted: extraction.data,
+        extracted,
         extractedWith: extraction.promptVersion,
         match: matchFromRequirements([]),
         matchedWith: "",
@@ -76,7 +81,6 @@ export const readPostingJob = defineJob({
       scoredWith = kept.scoredWith;
     } else {
       const [score, profile] = await Promise.all([loadPostingScorer(), loadScoringProfile(profileId)]);
-      const extracted = extraction.data;
       const remote = /\b(remote|home ?office)\b/i.test(extracted.mode ?? "") ? true : null;
       ({ data: fit, scoredWith } = await score(
         { title: extracted.title ?? extracted.role ?? "", company: extracted.company ?? "", place: extracted.location ?? "", remote, salary: extracted.salary ?? "", description: posting },
@@ -87,7 +91,7 @@ export const readPostingJob = defineJob({
     }
 
     return {
-      extracted: extraction.data,
+      extracted,
       extractedWith: extraction.promptVersion,
       match: matchFromRequirements(fit.breakdown?.requirements ?? []),
       matchedWith: scoredWith,

@@ -52,7 +52,7 @@ export function AlreadySent({
   const [adding, setAdding] = useState(false);
 
   const add = async () => {
-    if (adding || (!company.trim() && !role.trim())) return;
+    if (adding || !company.trim()) return;
     setAdding(true);
     const result = toastResult(await addSentApplication({ ...from, company, role, sentOn, status }));
     setAdding(false);
@@ -84,7 +84,7 @@ export function AlreadySent({
         <Button variant="text" onClick={onCancel}>
           Cancel
         </Button>
-        <Button aria-disabled={adding || (!company.trim() && !role.trim()) || undefined} onClick={() => void add()}>
+        <Button aria-disabled={adding || !company.trim() || undefined} onClick={() => void add()}>
           {adding ? "Adding…" : "Add application"}
         </Button>
       </div>
