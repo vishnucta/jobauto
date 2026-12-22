@@ -21,5 +21,8 @@ export class GoogleError extends Error {
 /** Whether a failure is one that passes: Google asked for a pause, or had a problem of its own. Worth trying again. */
 export const isPassing = (error: unknown) => error instanceof GoogleError && (error.problem === "quota" || (error.status ?? 0) >= 500);
 
+/** Whether a failure is Google's own error with the thing asked for (a 5xx), not a pause it asked for. */
+export const isGoogleFault = (error: unknown) => error instanceof GoogleError && (error.status ?? 0) >= 500;
+
 /** Whether a failure means the thing is gone: deleted, or never there. */
 export const isGone = (error: unknown) => error instanceof GoogleError && (error.status === 404 || error.status === 410);

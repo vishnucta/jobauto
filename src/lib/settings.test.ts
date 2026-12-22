@@ -120,6 +120,7 @@ describe("stored settings", () => {
       gmailRead: true,
       gmailScope: "known",
       gmailInterval: 10,
+      gmailStuck: {},
       calendarAvailability: true,
       calendarEvents: true,
       calendarId: "primary",

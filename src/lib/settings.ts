@@ -354,6 +354,11 @@ const settingsSchema = z.object({
   gmailScope: z.enum(["known", "all"]).catch("known"),
   /** Minutes between inbox checks. */
   gmailInterval: z.coerce.number().int().min(5).max(120).catch(10),
+  /**
+   * Messages Google's own error kept back, by Gmail id: at how many checks,
+   * since when, and whether the check has stopped asking for the whole message.
+   */
+  gmailStuck: json(z.record(z.string(), z.object({ failures: z.number().int().min(1), since: z.iso.datetime(), gaveUp: z.boolean().optional() }))).catch({}),
   /** Look in the calendar for free times when an employer asks to meet. */
   calendarAvailability: flag(true),
   /** Add agreed interviews to the calendar. */

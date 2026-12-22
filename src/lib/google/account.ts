@@ -230,7 +230,7 @@ async function googleFetchOnce<T>(
   if (response.status === 404 || response.status === 410) {
     throw new GoogleError("unavailable", "Google couldn't find that. It may have been deleted.", `${path}: ${response.status}`, response.status);
   }
-  if (!response.ok) throw new GoogleError("unavailable", "Google had a problem with that. Try again in a moment.", `${path}: HTTP ${response.status}`, response.status);
+  if (!response.ok) throw new GoogleError("unavailable", "Google had a problem with that. Try again in a moment.", `${path}: HTTP ${response.status}`, response.status, retryAfterMs(response));
   if (response.status === 204) return undefined as T;
   const length = Number(response.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) throw new GoogleError("unavailable", "Google's answer was too big.", `${path}: ${length} bytes`);

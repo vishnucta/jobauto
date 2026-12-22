@@ -111,6 +111,24 @@ export async function getMessage(id: string, signal?: AbortSignal): Promise<Read
   }
 }
 
+/** Ends the text of a message Google gave only the start of. */
+export const PARTIAL_NOTE = "[Gmail only gave the beginning of this message. Open it in Gmail to read all of it.]";
+
+/**
+ * A message's headers and the first words of its text, for one Google won't
+ * give whole however often it's asked. Null when it was deleted.
+ */
+export async function getMessageStart(id: string, signal?: AbortSignal): Promise<ReadMail | null> {
+  try {
+    const mail = readMessage(await googleFetch("read", api(`/messages/${encodeURIComponent(id)}?format=metadata`), { signal, retry: true }));
+    // Without a body the text is Gmail's snippet, which comes HTML-escaped.
+    return { ...mail, text: [htmlToText(mail.text), PARTIAL_NOTE].filter(Boolean).join("\n\n") };
+  } catch (error) {
+    if (isGone(error)) return null;
+    throw error;
+  }
+}
+
 /** Where the mailbox is now, to check from next time. */
 export async function currentHistoryId(signal?: AbortSignal): Promise<string> {
   const profile = await googleFetch<{ historyId: string }>("read", api("/profile"), { signal, retry: true });

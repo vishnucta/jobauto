@@ -36,9 +36,10 @@ const b64 = (text: string) => Buffer.from(text).toString("base64url");
  * `history`: when Gmail added it; before the mailbox's 200 unless given.
  * `deleted`: listed, but gone when fetched. `refuse`: how many times Gmail
  * answers 403 for its rate limit before giving it (Infinity: always);
- * `forbid`: 403 for a missing permission.
+ * `forbid`: 403 for a missing permission. `broken`: Google's own error (500)
+ * whenever the whole message is asked for; `noStart`: for its headers too.
  */
-type Mail = { id: string; threadId: string; from: string; subject: string; text: string; labels?: string[]; date?: string; history?: number; deleted?: boolean; refuse?: number; forbid?: boolean };
+type Mail = { id: string; threadId: string; from: string; subject: string; text: string; labels?: string[]; date?: string; history?: number; deleted?: boolean; refuse?: number; forbid?: boolean; broken?: boolean; noStart?: boolean };
 const gmailMessage = ({ id, threadId, from, subject, text, labels = ["INBOX"], date = "2026-10-17T13:02:00Z" }: Mail) => ({
   id,
   threadId,
@@ -55,6 +56,11 @@ const gmailMessage = ({ id, threadId, from, subject, text, labels = ["INBOX"], d
     parts: [{ mimeType: "text/plain", body: { data: b64(text) } }],
   },
 });
+/** As `format=metadata` gives it: the headers and Gmail's HTML-escaped snippet, no body. */
+const gmailMessageStart = (mail: Mail) => {
+  const { payload, ...message } = gmailMessage(mail);
+  return { ...message, snippet: mail.text.slice(0, 30).replaceAll("'", "&#39;"), payload: { mimeType: payload.mimeType, headers: payload.headers } };
+};
 
 let mailbox: Mail[] = [];
 let sent: { raw: string; threadId?: string }[] = [];
@@ -84,7 +90,9 @@ function fakeGoogle(url: string, init?: RequestInit): Response {
     mail.refuse -= 1;
     return refused("rateLimitExceeded");
   }
-  if (mail && !mail.deleted) return json(gmailMessage(mail));
+  const start = new URL(url).searchParams.get("format") === "metadata";
+  if (mail?.broken && (!start || mail.noStart)) return new Response(JSON.stringify({ error: { code: 500, message: "Internal error encountered.", status: "INTERNAL" } }), { status: 500, headers: { "retry-after": "0" } });
+  if (mail && !mail.deleted) return json(start ? gmailMessageStart(mail) : gmailMessage(mail));
   return new Response("not found", { status: 404 });
 }
 
@@ -238,6 +246,67 @@ describe("the inbox check (E15-3)", () => {
     mailbox.push({ id: "m9", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "Hi", history: 350, forbid: true });
     await expect(syncInbox()).rejects.toThrow("Google refused that. Check the permissions in Settings → Google.");
     expect(await prisma().googleAccount.findUniqueOrThrow({ where: { id: "google" } })).toMatchObject({ syncProblem: "Google refused that. Check the permissions in Settings → Google." });
+  });
+
+  it("settles for the beginning of a message Google's own error keeps back at every check for hours, and moves on", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const account = () => prisma().googleAccount.findUniqueOrThrow({ where: { id: "google" } });
+    const at = (minutes: number) => ({ now: new Date(Date.UTC(2026, 9, 17, 14, minutes)) });
+    await sendApplicationEmail("nw");
+    await syncInbox();
+    mailbox = [
+      { id: "m7", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "We're sorry to say that the position has been filled.", history: 250, broken: true },
+      { id: "m8", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "All the best.", history: 260 },
+    ];
+    // The other mail is read; the broken one holds the history back, and the log says which it is.
+    expect(await syncInbox(at(0))).toEqual({ fetched: 2, kept: 1, read: 1, unread: 1 });
+    expect(warn).toHaveBeenCalledWith("[inbox check] Gmail wouldn't give a message (/gmail/v1/users/me/messages/m7: HTTP 500)");
+    for (const minutes of [10, 20, 30, 40]) expect(await syncInbox(at(minutes))).toEqual({ fetched: 1, kept: 0, read: 0, unread: 1 });
+    // Five checks, but within the hour: Google may only be having a bad one.
+    expect(await account()).toMatchObject({ historyId: "200", syncProblem: "1 message couldn't be read from Gmail. The next check tries again." });
+
+    expect(await syncInbox(at(200))).toEqual({ fetched: 1, kept: 1, read: 1, unread: 0 });
+    expect(await prisma().emailMessage.findFirstOrThrow({ where: { gmailId: "m7" } })).toMatchObject({
+      applicationId: "nw",
+      subject: "Re: Application",
+      body: "We're sorry to say that the po\n\n[Gmail only gave the beginning of this message. Open it in Gmail to read all of it.]",
+    });
+    expect(await account()).toMatchObject({ historyId: "300", syncProblem: null });
+    expect(await syncInbox(at(210))).toEqual({ fetched: 0, kept: 0, read: 0, unread: 0 });
+    warn.mockRestore();
+  });
+
+  it("leaves out a message Google gives nothing of, says so once, and never asks for it again", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const account = () => prisma().googleAccount.findUniqueOrThrow({ where: { id: "google" } });
+    const at = (minutes: number) => ({ now: new Date(Date.UTC(2026, 9, 17, 14, minutes)) });
+    await sendApplicationEmail("nw");
+    await syncInbox();
+    mailbox = [{ id: "m7", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "Thursday?", history: 250, broken: true, noStart: true }];
+    for (const minutes of [0, 10, 20, 30]) expect(await syncInbox(at(minutes))).toEqual({ fetched: 1, kept: 0, read: 0, unread: 1 });
+    expect(await syncInbox(at(200))).toEqual({ fetched: 1, kept: 0, read: 0, unread: 0 });
+    expect(await account()).toMatchObject({ historyId: "300", syncProblem: "1 message couldn't be read from Gmail after several tries and was left out. Look in Gmail for it." });
+    expect(warn).toHaveBeenLastCalledWith("[inbox check] Gave up on a message after 5 checks; left it out (/gmail/v1/users/me/messages/m7: HTTP 500)");
+
+    // Even when Gmail has forgotten the history and the search lists it again.
+    await prisma().googleAccount.update({ where: { id: "google" }, data: { historyId: null } });
+    expect(await syncInbox(at(210))).toEqual({ fetched: 0, kept: 0, read: 0, unread: 0 });
+    expect(await account()).toMatchObject({ syncProblem: null });
+    warn.mockRestore();
+  });
+
+  it("never gives up on a message Gmail refuses for its rate limit: that says nothing about the message", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const at = (minutes: number) => ({ now: new Date(Date.UTC(2026, 9, 17, 14, minutes)) });
+    await sendApplicationEmail("nw");
+    await syncInbox();
+    mailbox = [{ id: "m7", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "Thursday?", history: 250, refuse: Infinity }];
+    for (const minutes of [0, 10, 20, 30, 40, 200, 400]) expect(await syncInbox(at(minutes))).toEqual({ fetched: 1, kept: 0, read: 0, unread: 1 });
+    expect(await prisma().setting.findUnique({ where: { key: "gmailStuck" } })).toBeNull();
+    expect(warn).toHaveBeenLastCalledWith("[inbox check] Gmail wouldn't give a message (/gmail/v1/users/me/messages/m7: 403 rateLimitExceeded)");
+    mailbox[0].refuse = 0;
+    expect(await syncInbox(at(410))).toEqual({ fetched: 1, kept: 1, read: 1, unread: 0 });
+    warn.mockRestore();
   });
 
   it("stops asking Google once it refuses the saved access, until the account is connected again (#136)", async () => {
